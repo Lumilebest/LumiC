@@ -105,8 +105,9 @@ Components.Pill {
         Components.HintBanner {
             visible: Services.SystemStats.svcDown("power-profiles-daemon")
             title: "Profils d'énergie indisponibles"
-            text: "Le service power-profiles-daemon est arrêté ou absent (Super + P ne fonctionnera pas) :"
-            command: "sudo pacman -S --needed power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon"
+            text: "Le service " + (Services.Distro.ostree ? "tuned-ppd" : "power-profiles-daemon") + " est arrêté ou absent (Super + P ne fonctionnera pas) :"
+            command: Services.Distro.ostree ? "sudo systemctl enable --now tuned tuned-ppd"
+                                            : "sudo pacman -S --needed power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon"
         }
 
             // --- Valeur principale : titre, grosse valeur en %, jauge ---

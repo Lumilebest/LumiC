@@ -8,6 +8,8 @@ import Quickshell.Io
 //     temporaire → ne touche pas /var/lib/pacman), repli sur pacman -Qu
 //   - AUR : paru -Qua ou yay -Qua selon celui installé (CachyOS : paru)
 //   - Flatpak : flatpak remote-ls --updates
+//   - Bazzite (Distro.ostree) : image système et couches rpm-ostree à la place des
+//     dépôts, Homebrew à la place de l'AUR (scripts/pkg-ostree.sh)
 //   - infos utiles avant de mettre à jour : dernières news Arch, redémarrage
 //     requis (noyau changé), fichiers .pacnew, paquets orphelins, dernière MAJ
 // Vérification : scripts/check-updates.sh (sources en parallèle, erreurs réseau
@@ -36,14 +38,17 @@ Singleton {
     id: root
 
     property int count: 0                 // total toutes sources
-    property var packages: []             // [{name, oldVer, newVer, source}] source: repo|aur|flatpak
+    property var packages: []             // [{name, oldVer, newVer, source}] source: repo|aur|flatpak|brew
     property int repoCount: 0
     property int aurCount: 0
     property int flatpakCount: 0
+    property int brewCount: 0             // Bazzite
 
     property string helper: ""            // "paru" | "yay" | "" (pacman seul)
     property bool hasCheckupdates: true
     property bool hasFlatpak: false
+    property bool hasBrew: false          // Bazzite
+    property string pendingVersion: ""   // Bazzite : version qui démarrera ensuite
     property bool rebootNeeded: false
     property int pacnewCount: 0
     property int orphanCount: 0
@@ -63,11 +68,13 @@ Singleton {
     property string brokenRepos: ""       // dépôts sans miroir : config pacman cassée, pas une panne réseau
     property string repoErrorKind: ""     // "" | "net" | "sig:<dépôt>" (voir check-updates.sh)
     readonly property string repoErrorText: repoErrorKind.startsWith("sig:") ? "Miroir désynchronisé : " + repoErrorKind.slice(4)
+                                          : Distro.ostree ? "Image système : vérification impossible"
                                           : repoErrorKind === "net" ? "Dépôts injoignables"
                                           : "Échec de la vérification des dépôts"
     property bool aurError: false
     property bool flatpakError: false
-    readonly property bool hasError: repoError || aurError || flatpakError
+    property bool brewError: false
+    readonly property bool hasError: repoError || aurError || flatpakError || brewError
 
     property bool checking: false
     property var lastChecked: null
@@ -76,7 +83,7 @@ Singleton {
     property double _startedAt: 0
     property int _lastGoodCount: -1       // dernier total issu d'une vérification sans erreur
 
-    readonly property string helperLabel: helper.length > 0 ? helper : "pacman"
+    readonly property string helperLabel: Distro.ostree ? "rpm-ostree" : helper.length > 0 ? helper : "pacman"
 
     // ---------- téléchargement (dépôts) ----------
     property bool hasFakeroot: true
@@ -187,6 +194,7 @@ Singleton {
 
     // paquets pour lesquels on veut lire les news / redémarrer
     function isCritical(name) {
+        if (Distro.ostree && /^(bazzite|bluefin|aurora)/.test(name)) return 1;   // l'image elle-même
         return /^(linux|nvidia|mesa|systemd|glibc|hyprland|quickshell|pacman|grub|mkinitcpio)/.test(name) ? 1 : 0;
     }
 
@@ -196,7 +204,7 @@ Singleton {
     }
 
     function _parse(text) {
-        const sections = { info: [], repo: [], aur: [], flatpak: [], news: [], dl: [] };
+        const sections = { info: [], repo: [], aur: [], flatpak: [], brew: [], news: [], dl: [] };
         let cur = null;
         for (const raw of text.split("\n")) {
             const line = raw.replace(/\r$/, "");
@@ -214,6 +222,8 @@ Singleton {
         root.helper = info.helper || "";
         root.hasCheckupdates = info.checkupdates !== "0";
         root.hasFlatpak = info.flatpak === "1";
+        root.hasBrew = info.brew === "1";
+        root.pendingVersion = info.pending || "";
         root.hasPacdiff = info.pacdiff === "1";
         root.hasFakeroot = info.fakeroot !== "0";
         root.repoError = (info.rc_repo || "0") !== "0";
@@ -221,6 +231,7 @@ Singleton {
         root.repoErrorKind = info.repo_err || "";
         root.aurError = (info.rc_aur || "0") !== "0";
         root.flatpakError = (info.rc_flatpak || "0") !== "0";
+        root.brewError = (info.rc_brew || "0") !== "0";
         const prevReboot = root.rebootNeeded;
         root.rebootNeeded = info.reboot === "1";
         root.pacnewCount = parseInt(info.pacnew) || 0;
@@ -244,14 +255,20 @@ Singleton {
             const p = l.split("\t");
             return { name: p[0].trim(), oldVer: "", newVer: (p[1] || "").trim(), source: "flatpak" };
         });
+        // brew : nom, ancienne, nouvelle, "cask" ou rien
+        const brew = sections.brew.map(l => {
+            const p = l.split("\t");
+            return { name: p[0], oldVer: p[1] || "", newVer: p[2] || "", source: "brew", installation: p[3] || "" };
+        });
         // tri : paquets sensibles d'abord, puis alphabétique
         const cmp = (x, y) => (root.isCritical(y.name) - root.isCritical(x.name)) || x.name.localeCompare(y.name);
-        repo.sort(cmp); aur.sort(cmp); flat.sort(cmp);
+        repo.sort(cmp); aur.sort(cmp); flat.sort(cmp); brew.sort(cmp);
         const hadChecked = root.lastChecked !== null;
         root.repoCount = repo.length;
         root.aurCount = aur.length;
         root.flatpakCount = flat.length;
-        root.packages = repo.concat(aur, flat);
+        root.brewCount = brew.length;
+        root.packages = repo.concat(aur, flat, brew);
         root.count = root.packages.length;
 
         // --- news Arch ---
@@ -268,7 +285,8 @@ Singleton {
                 title: root._unescape(t[1].replace(/<!\[CDATA\[|\]\]>/g, "").trim()),
                 link: lk ? lk[1].trim() : "https://archlinux.org/news/",
                 date: ok ? d : null,
-                recent: ok && (now - d.getTime()) < 7 * 86400 * 1000
+                // une version de Bazzite par semaine : une info, pas une alerte
+                recent: ok && !Distro.ostree && (now - d.getTime()) < 7 * 86400 * 1000
             });
         }
         const prevNews = root.hasRecentNews;
@@ -303,7 +321,7 @@ Singleton {
                 "News Arch à lire", root.news[0].title]);
         if (hadChecked && root.rebootNeeded && !prevReboot)
             Quickshell.execDetached(["notify-send", "-a", "Mises à jour", "-u", "critical",
-                "Redémarrage requis", "Le noyau a été mis à jour."]);
+                "Redémarrage requis", Distro.ostree ? "Une nouvelle version du système est prête." : "Le noyau a été mis à jour."]);
     }
 
     // Notification avec action par défaut : un clic dessus ouvre le menu
@@ -413,8 +431,9 @@ Singleton {
     function _recount() { if (!proc.running && !root.updateRunning) { root.checking = true; proc.running = true; } }
 
     // ---------- lancement de la mise à jour ----------
-    // kind : "all" (dépôts + AUR + flatpak) | "repo" (pacman seul) | "aur" | "flatpak"
+    // kind : "all" (dépôts + AUR + flatpak) | "repo" (pacman seul) | "aur" | "flatpak" | "brew"
     function commandFor(kind) {
+        if (Distro.ostree) return "sh " + root._q(Quickshell.shellDir + "/scripts/pkg-ostree.sh") + " update " + kind;
         const pac = "sudo pacman -Syu";
         const full = root.helper.length > 0 ? root.helper + " -Syu" : pac;
         const flat = "flatpak update";
@@ -425,7 +444,7 @@ Singleton {
     }
 
     function _labelFor(kind) {
-        return kind === "repo" ? "dépôts" : kind === "aur" ? "AUR" : kind === "flatpak" ? "Flatpak" : "complète";
+        return kind === "repo" ? (Distro.ostree ? "système" : "dépôts") : kind === "brew" ? "Homebrew" : kind === "aur" ? "AUR" : kind === "flatpak" ? "Flatpak" : "complète";
     }
 
     function _q(s) { return "'" + s.replace(/'/g, "'\\''") + "'"; }
@@ -445,7 +464,7 @@ Singleton {
         root.installDone = 0;
         root.installLast = "";
         root.installPhase = "";
-        root.installTotal = mode === "upgrade" ? root.repoCount + root.aurCount : 0;
+        root.installTotal = mode === "upgrade" && !Distro.ostree ? root.repoCount + root.aurCount : 0;
         root._logOffset = -1;
         if (!probe.running) probe.running = true;   // relève tout de suite la taille du journal
         launchProc.command = ["sh", Quickshell.shellDir + "/scripts/launch-update.sh", title, cmd, mode];
@@ -470,7 +489,7 @@ Singleton {
                 root.lastOpTitle + " : non terminée", "Annulée ou en erreur : le détail est dans le terminal."]);
         else if (rc === 0 && root.opMode === "upgrade")
             Quickshell.execDetached(["notify-send", "-a", "Mises à jour", "-i", "software-update-available",
-                root.lastOpTitle + " : terminée", root.installDone > 0 ? root.installDone + " paquet(s) installé(s)" : "Rien à installer"]);
+                root.lastOpTitle + " : terminée", root.installDone > 0 ? root.installDone + " paquet(s) installé(s)" : Distro.ostree ? "Le système, lui, change au prochain démarrage" : "Rien à installer"]);
         root.updateRunning = false;
         root.installTotal = 0;
         root._logOffset = -1;

@@ -306,7 +306,7 @@ EOF
             | write_file "$THEMES/$t/gtk-3.0/gtk.css"
     done
 else
-    echo "adw-gtk-theme absent : thème GTK3 ignoré (sudo pacman -S adw-gtk-theme)" >&2
+    echo "adw-gtk-theme absent : thème GTK3 ignoré (paquet adw-gtk-theme sur Arch, adw-gtk3-theme sur Fedora / Bazzite)" >&2
 fi
 
 # GTK4 / libadwaita : fichier de couleurs importé par ~/.config/gtk-4.0/gtk.css

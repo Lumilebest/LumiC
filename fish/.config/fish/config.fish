@@ -30,8 +30,30 @@ if status is-interactive
     abbr -a gd git diff
     abbr -a gl git log --oneline -15
     abbr -a gpl git pull
-    abbr -a pi sudo pacman -S
+    if type -q pacman
+        abbr -a pi sudo pacman -S
+    else if type -q rpm-ostree
+        abbr -a pi brew install # rpm-ostree install : en dernier recours
+    end
     abbr -a q exit
+end
+
+# Bazzite remplace fastfetch par un alias vers sa propre config. Ici : la nôtre,
+# avec le nombre de rpm au lieu de pacman et le vrai disque (« / » y est une
+# image en lecture seule, toujours pleine à 100 %).
+if test -e /run/ostree-booted
+    function fastfetch --wraps fastfetch
+        set -l src ~/.config/fastfetch/config.jsonc
+        set -l conf ~/.cache/fastfetch-anim/bazzite.jsonc
+        if test -f $src; and begin; not test -s $conf; or test $src -nt $conf; end
+            mkdir -p ~/.cache/fastfetch-anim
+            sed -e 's/{pacman>4} {#90}pacman /{rpm>4} {#90}rpm /' \
+                -e 's/{flatpak-all>2} {#90}flatpak        /{flatpak-all>2} {#90}flatpak {#0}· {brew>3} {#90}brew/' \
+                -e 's/󰣇 système/ système/' \
+                -e 's|"folders": "/"|"folders": "/var"|' $src >$conf
+        end
+        test -s $conf; and command fastfetch -c $conf $argv; or command fastfetch $argv
+    end
 end
 
 # Fastfetch et une scène ASCII tirée au hasard (ANIM_SCENE pour choisir,

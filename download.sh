@@ -10,43 +10,18 @@ set -uo pipefail
 # Configuration
 # ------------------------------------------------------------
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+
+# Bazzite et autres Fedora atomiques : pas de pacman, /usr en lecture seule
+if ! command -v pacman &>/dev/null && command -v rpm-ostree &>/dev/null; then
+    exec bash "$SCRIPT_DIR/bazzite/install.sh" "$@"
+fi
+
+source "$SCRIPT_DIR/lib/commun.sh" || exit 1
 PACKAGE_FILE="$SCRIPT_DIR/paquet.txt"
-STOW_TARGET="$HOME"
-BACKUP_DIR="$HOME/.dotfiles-backup/$(date '+%Y%m%d-%H%M%S')"
 
 # Compilation AUR sur tous les cœurs
 export MAKEFLAGS="-j$(nproc)"
-
-# ------------------------------------------------------------
-# Couleurs
-# ------------------------------------------------------------
-
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-CYAN='\033[0;36m'
-RESET='\033[0m'
-
-info()    { echo -e "${BLUE}==>${RESET} $1"; }
-success() { echo -e "${GREEN}✓${RESET} $1"; }
-warning() { echo -e "${YELLOW}!${RESET} $1"; }
-error()   { echo -e "${RED}✗${RESET} $1"; }
-
-section() {
-    echo
-    echo "============================================================"
-    echo " $1"
-    echo "============================================================"
-    echo
-}
-
-confirm() {
-    local answer
-    read -r -p "$1 [o/N] " answer
-    [[ "$answer" == [oOyY]* ]]
-}
 
 # ------------------------------------------------------------
 # Vérifications
@@ -68,34 +43,6 @@ if [[ ! -f "$PACKAGE_FILE" ]]; then
     error "Fichier introuvable : $PACKAGE_FILE"
     exit 1
 fi
-
-# Demande le mot de passe une seule fois, puis garde sudo actif.
-# Coupé pendant l'AUR : le code d'un PKGBUILD tourne dans ce terminal
-# et pourrait sinon appeler sudo sans mot de passe.
-SUDO_KEEPALIVE_PID=""
-BUILD_DIR=""
-
-sudo_keep() {
-    sudo -v || return 1
-    # Sortie fermée : sinon un « | tee » attendrait la fin du sleep
-    while true; do sudo -n true; sleep 50; kill -0 "$$" || exit; done &>/dev/null &
-    SUDO_KEEPALIVE_PID=$!
-}
-
-sudo_drop() {
-    if [[ -n "$SUDO_KEEPALIVE_PID" ]]; then
-        kill "$SUDO_KEEPALIVE_PID" 2>/dev/null
-        wait "$SUDO_KEEPALIVE_PID" 2>/dev/null
-        SUDO_KEEPALIVE_PID=""
-    fi
-    sudo -k
-}
-
-cleanup() {
-    [[ -n "$SUDO_KEEPALIVE_PID" ]] && kill "$SUDO_KEEPALIVE_PID" 2>/dev/null
-    [[ -n "$BUILD_DIR" ]] && rm -rf -- "$BUILD_DIR"
-}
-trap cleanup EXIT
 
 info "Authentification sudo..."
 sudo_keep || { error "sudo a échoué."; exit 1; }
@@ -449,154 +396,8 @@ if [[ ${#FLATPAK_WANTED[@]} -gt 0 ]]; then
     fi
 fi
 
-# ------------------------------------------------------------
-# GNU Stow
-# ------------------------------------------------------------
-# Problème fréquent avec hypr : au premier lancement, Hyprland
-# génère lui-même ~/.config/hypr/hyprland.lua (ou .conf). Ce vrai
-# fichier bloque stow ("existing target is not owned by stow").
-# Solution : tout fichier réel qui gêne est déplacé dans
-# ~/.dotfiles-backup/<date>/ avant de lier, pour tous les dossiers.
-
-section "GNU STOW"
-
-cd "$SCRIPT_DIR" || {
-    error "Impossible d'accéder à $SCRIPT_DIR"
-    exit 1
-}
-
-STOW_SUCCESS=()
-STOW_FAILED=()
-BACKED_UP=()
-
-# Dossiers liés dans ~. Liste fixe : un dossier quelconque ajouté au dépôt
-# (docs, tests...) ne doit pas atterrir dans ~. sddm et plymouth sont des
-# thèmes système, installés plus bas par leur install.sh.
-STOW_PACKAGES=(fastfetch fish fonts hypr kitty quickshell wallpaper)
-
-backup_file() {
-    local target="$1"
-    local dest="$BACKUP_DIR/${target#"$HOME"/}"
-    if ! mkdir -p "$(dirname "$dest")" || ! mv -- "$target" "$dest"; then
-        error "Sauvegarde impossible : ${target/#$HOME/\~}"
-        return 1
-    fi
-    BACKED_UP+=("${target/#$HOME/\~}")
-    PACKAGE_BACKUPS+=("$target")
-    warning "Sauvegardé : ${target/#$HOME/\~} -> ${dest/#$HOME/\~}"
-}
-
-# Stow a refusé le paquet (il ne change alors rien) : remet ses fichiers
-restore_backups() {
-    local target
-    for target in "${PACKAGE_BACKUPS[@]}"; do
-        if [[ ! -e "$target" && ! -L "$target" ]] \
-           && mv -- "$BACKUP_DIR/${target#"$HOME"/}" "$target"; then
-            warning "Remis en place : ${target/#$HOME/\~}"
-        fi
-    done
-}
-
-# Écarte les liens vers un dépôt déplacé ou une autre copie : stow ne
-# reconnaît que ceux de ce dépôt-ci. Vérifie chaque dossier du chemin, stow
-# ayant pu lier un dossier entier.
-drop_old_links() {
-    local package="$1" rel="$2" part="" name
-    local -a names
-    IFS=/ read -r -a names <<< "$rel"
-    for name in "${names[@]}"; do
-        part="${part:+$part/}$name"
-        if [[ -L "$STOW_TARGET/$part" \
-              && "$(readlink -- "$STOW_TARGET/$part")" == *"/$package/$part" \
-              && "$(realpath -m -- "$STOW_TARGET/$part")" != "$SCRIPT_DIR/"* ]]; then
-            backup_file "$STOW_TARGET/$part"
-            return
-        fi
-    done
-}
-
-# Dossier réel, sinon stow lierait ~/.local/share/fonts entier vers le
-# dépôt et toute police installée plus tard y atterrirait.
-mkdir -p "$HOME/.local/share/fonts"
-# Idem : LumiShell y génère les couleurs, fish ses variables, et chaque PC
-# peut y avoir un local.conf / local.fish.
-mkdir -p "$HOME/.config/kitty" "$HOME/.config/fish"
-# Idem : une image enregistrée dans ~/Pictures n'a rien à faire dans le dépôt.
-mkdir -p "$HOME/Pictures"
-
-for package in "${STOW_PACKAGES[@]}"; do
-
-    if [[ ! -d "$package" ]]; then
-        error "Dossier absent du dépôt : $package"
-        STOW_FAILED+=("$package")
-        continue
-    fi
-
-    info "Stow : $package"
-    PACKAGE_BACKUPS=()
-
-    # Fichiers réels et liens étrangers qui bloqueraient stow
-    while IFS= read -r -d '' file; do
-        rel="${file#"$package"/}"
-        target="$STOW_TARGET/$rel"
-        drop_old_links "$package" "$rel"
-        # Ignorer ce qui pointe déjà dans le dépôt (dossier entier
-        # lié par stow, ex : ~/.config/quickshell -> LumiC/...)
-        if [[ ( -L "$target" || ( -e "$target" && ! -d "$target" ) ) \
-              && "$(realpath -m -- "$target")" != "$SCRIPT_DIR/"* ]]; then
-            backup_file "$target"
-        fi
-    done < <(find "$package" \( -type f -o -type l \) -print0)
-
-    # Config Hyprland générée en .conf alors que le dépôt fournit
-    # hyprland.lua : on l'écarte pour qu'elle ne soit pas chargée.
-    if [[ "$package" == "hypr" && -f "$package/.config/hypr/hyprland.lua" \
-          && -f "$STOW_TARGET/.config/hypr/hyprland.conf" \
-          && ! -L "$STOW_TARGET/.config/hypr/hyprland.conf" ]]; then
-        backup_file "$STOW_TARGET/.config/hypr/hyprland.conf"
-    fi
-
-    # --restow : relance sans erreur et prend en compte les
-    # fichiers ajoutés / supprimés depuis la dernière fois.
-    if stow --restow \
-        --dir="$SCRIPT_DIR" \
-        --target="$STOW_TARGET" \
-        "$package"; then
-
-        success "$package"
-        STOW_SUCCESS+=("$package")
-
-    else
-
-        error "Échec : $package"
-        STOW_FAILED+=("$package")
-        restore_backups
-
-    fi
-
-    echo
-done
-
-# ------------------------------------------------------------
-# fish par défaut (kitty ouvre le shell de connexion)
-# ------------------------------------------------------------
-
-section "SHELL"
-
-SHELL_STATUS="fish"
-FISH_BIN="$(command -v fish || true)"
-
-if [[ -z "$FISH_BIN" ]]; then
-    warning "fish n'est pas installé : shell par défaut inchangé."
-    SHELL_STATUS="inchangé (fish absent)"
-elif [[ "$(getent passwd "$(id -un)" | cut -d: -f7)" == */fish ]]; then
-    success "fish est déjà le shell par défaut."
-elif sudo chsh -s "$FISH_BIN" "$(id -un)"; then
-    success "fish est le shell par défaut (à la prochaine connexion)."
-else
-    error "Impossible de définir fish comme shell par défaut."
-    SHELL_STATUS="échec"
-fi
+# Dotfiles liés dans ~, puis fish par défaut
+source "$SCRIPT_DIR/lib/liaisons.sh"
 
 # ------------------------------------------------------------
 # SDDM (lancé par défaut au démarrage)
@@ -698,14 +499,6 @@ fi
 if [[ ${#FLATPAK_INSTALLED_NOW[@]} -gt 0 ]]; then
     echo -e "${GREEN}Installés maintenant (Flatpak) : ${#FLATPAK_INSTALLED_NOW[@]}${RESET}"
 fi
-
-print_list() {
-    local title="$1"; shift
-    [[ $# -eq 0 ]] && return
-    echo
-    echo -e "${RED}${title} : $#${RESET}"
-    printf '  - %s\n' "$@"
-}
 
 print_list "Paquets introuvables" "${NOT_FOUND[@]}"
 print_list "Paquets (dépôts) dont l'installation a échoué" "${FAILED_INSTALL[@]}"

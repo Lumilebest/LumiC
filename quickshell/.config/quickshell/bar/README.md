@@ -4,6 +4,11 @@ Barre système + notifications pour Hyprland, construite avec Quickshell (QML).
 
 ## Dépendances
 
+Noms de paquets d'Arch. Sur **Bazzite**, `bazzite/install.sh` s'en charge et
+`services/Distro.qml` (`Distro.ostree`) adapte le shell : mises à jour, recherche
+et paquets installés passent par `scripts/pkg-ostree.sh` (image système, Homebrew,
+Flatpak), et les commandes des bandeaux sont converties en `rpm-ostree install`.
+
 - `quickshell` (git.outfoxxed.me/quickshell/quickshell)
 - NetworkManager — Wi-Fi, piloté par D-Bus via le module natif `Quickshell.Networking` ; `nmcli` seulement pour ce que l'API ne couvre pas (`scripts/wifi.sh`)
 - `bluetoothctl` / BlueZ — Bluetooth natif via Quickshell.Bluetooth

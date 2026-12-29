@@ -1,6 +1,6 @@
 # LumiC
 
-Dotfiles perso pour **CachyOS** (Arch Linux : partiel, voir plus bas) : Hyprland (config en Lua) et
+Dotfiles perso pour **CachyOS** (Arch Linux : partiel) et **Bazzite** (voir plus bas) : Hyprland (config en Lua) et
 **LumiShell**, une barre et un shell complets écrits en QML avec
 [Quickshell](https://quickshell.org).
 
@@ -30,7 +30,8 @@ le système par `sddm/install.sh` (appelé par `download.sh`). De même,
 
 À la racine :
 
-- `download.sh` : installation complète (voir plus bas) ;
+- `download.sh` : installation complète, sur CachyOS comme sur Bazzite (voir plus bas) ;
+- `bazzite/` : installeur et liste de paquets de Bazzite ; `lib/` : code commun aux deux installeurs ;
 - `paquet.txt` : liste des paquets à installer (dépôts officiels, AUR notés `aur:<nom>` et applications Flathub notées `flatpak:<ID>`) ;
 - `export-paquet.sh` : régénère `paquet.txt` à partir des paquets installés explicitement et des applications Flatpak. Les lignes propres à l'autre PC sont gardées : pour retirer un paquet, efface sa ligne.
 
@@ -64,6 +65,32 @@ sans les dépôts CachyOS, les paquets de CachyOS sont signalés introuvables.
 Il peut être relancé : ce qui est déjà en place est ignoré, mais le système est
 mis à jour à chaque fois. Un nouveau dossier à lier s'ajoute à `STOW_PACKAGES`
 dans `download.sh`.
+
+## Installation sur Bazzite
+
+Mêmes commandes : `download.sh` reconnaît Bazzite (45, bureau KDE) et passe par
+`bazzite/install.sh`. `/usr` y est en lecture seule, donc **deux passages** :
+
+1. `./download.sh` ajoute Hyprland, Quickshell, kitty, SDDM… au système
+   (`rpm-ostree`), puis les outils Homebrew et les applications Flatpak ;
+2. redémarre, puis relance `./download.sh` : il lie les dotfiles, met fish par
+   défaut et active SDDM ;
+3. redémarre et choisis la session **Hyprland**. Plasma reste disponible.
+
+À savoir :
+
+- **Hyprland et Quickshell viennent d'un dépôt COPR** tenu par un particulier
+  (`lionheartp/Hyprland`), Fedora ne les fournit pas. S'il prend du retard sur
+  une nouvelle version de Fedora ou de Qt, la mise à jour du système attend.
+- **Liste des paquets** : `bazzite/paquet-bazzite.txt` (`rpm:`, `brew:`, `cask:`,
+  `flatpak:`), à modifier à la main. Les applications sans équivalent (Yapfast,
+  Aurora, PINCE…) y sont notées en commentaire.
+- **`lumic-xwayland.rpm`** : paquet vide qui déclare à Hyprland le Xwayland de
+  Bazzite. Source : `bazzite/lumic-xwayland.spec`.
+- **Écran de démarrage** : facultatif, `./download.sh --plymouth`. Il fait
+  refabriquer l'image de démarrage à chaque mise à jour, donc plus lente.
+- **Revenir en arrière** : choisir l'entrée précédente au démarrage, ou
+  `rpm-ostree rollback`. Écran de connexion d'origine : `sddm/install.sh --remove`.
 
 ## Raccourcis principaux
 
@@ -116,7 +143,7 @@ propre à une machine : `~/.config/kitty/local.conf` ou `~/.config/fish/local.fi
 
 `cd` retient les dossiers visités (zoxide) : `cd lumi` suffit ensuite, `cdi`
 ouvre une liste. Abréviations : `c` (claude), `cr` (claude --continue), `gst`,
-`gd`, `gl`, `gpl` (git), `pi` (installer un paquet), `q` (quitter).
+`gd`, `gl`, `gpl` (git), `pi` (installer un paquet : pacman, ou brew sur Bazzite), `q` (quitter).
 
 ## LumiShell
 

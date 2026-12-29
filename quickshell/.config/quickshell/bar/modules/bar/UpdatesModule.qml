@@ -29,9 +29,10 @@ Components.Pill {
     tip: ({
         title: updx.checking ? "Recherche des mises à jour…"
              : updx.count === 0 ? "Système à jour" : updx.count + " mise" + (updx.count > 1 ? "s" : "") + " à jour disponible" + (updx.count > 1 ? "s" : ""),
-        rows: [["Dépôts", updx.repoError ? "erreur" : String(updx.repoCount)]]
+        rows: [[Services.Distro.ostree ? "Système" : "Dépôts", updx.repoError ? "erreur" : String(updx.repoCount)]]
             .concat(updx.helper ? [["AUR (" + updx.helper + ")", updx.aurError ? "erreur" : String(updx.aurCount)]] : [])
             .concat(updx.hasFlatpak ? [["Flatpak", updx.flatpakError ? "erreur" : String(updx.flatpakCount)]] : [])
+            .concat(updx.hasBrew ? [["Homebrew", updx.brewError ? "erreur" : String(updx.brewCount)]] : [])
             .concat(updx.dlTotalBytes > 0 ? [["Taille", updx.fmtBytes(updx.dlTotalBytes)]] : [])
             .concat(updx.prefetching ? [["Téléchargement", Math.round(updx.prefetchProgress * 100) + " %  · " + updx.fmtBytes(updx.prefetchSpeed) + "/s"]]
                   : updx.readyToInstall ? [["Téléchargement", "terminé, prêt à installer"]] : [])
@@ -116,8 +117,8 @@ Components.Pill {
                                               : upd.count === 0 ? Services.Theme.success
                                               : upd.hasRecentNews ? Services.Theme.warning : root.hue
 
-            function srcColor(s) { return s === "aur" ? Services.Theme.accent3 : s === "flatpak" ? Services.Theme.warning : root.hue }
-            function srcLabel(s) { return s === "aur" ? "AUR" : s === "flatpak" ? "Flatpak" : "Dépôts" }
+            function srcColor(s) { return s === "aur" || s === "brew" ? Services.Theme.accent3 : s === "flatpak" ? Services.Theme.warning : root.hue }
+            function srcLabel(s) { return s === "aur" ? "AUR" : s === "flatpak" ? "Flatpak" : s === "brew" ? "Homebrew" : Services.Distro.ostree ? "Système" : "Dépôts" }
             function tint(c, a) { return Qt.rgba(c.r, c.g, c.b, a) }
             function ago(d) {
                 if (!d) return "jamais";
@@ -154,7 +155,7 @@ Components.Pill {
                             : panel.plural(panel.upd.count, "mise à jour", "mises à jour")
                 sub: (panel.upd.checking ? "Vérification en cours" : "Vérifié " + panel.ago(panel.upd.lastChecked))
                             + (panel.upd.dlTotalBytes > 0 && panel.upd.count > 0 ? "  ·  " + panel.upd.fmtBytes(panel.upd.dlTotalBytes) : "")
-                            + "  ·  " + panel.upd.helperLabel + (panel.upd.hasFlatpak ? " + flatpak" : "")
+                            + "  ·  " + panel.upd.helperLabel + (panel.upd.hasFlatpak ? " + flatpak" : "") + (panel.upd.hasBrew ? " + brew" : "")
                 Components.RoundButton {
                     anchors.verticalCenter: parent.verticalCenter
                     icon: "󰑐"; name: "Vérifier maintenant"
@@ -189,7 +190,7 @@ Components.Pill {
                     if (u.opMode !== "upgrade" && u.opMode !== "") return "En cours dans le terminal…";
                     if (u.installDone > 0 || u.installPhase === "install")
                         return "Installation " + u.installDone + (u.installTotal > 0 ? " / " + u.installTotal : "");
-                    return "Préparation…";
+                    return Services.Distro.ostree ? "Mise à jour en cours…" : "Préparation…";
                 }
                 color: running ? panel.tint(panel.stateColor, 0.22)
                      : allArea.containsMouse ? Qt.lighter(panel.stateColor, 1.12) : panel.stateColor
@@ -379,12 +380,13 @@ Components.Pill {
                     visible: panel.upd.lastOpFailed || panel.upd.qtMismatch || panel.upd.rebootNeeded || panel.upd.hasError || panel.upd.pacnewCount > 0 || panel.upd.orphanCount > 0
                     Repeater {
                         model: [
-                            { show: panel.upd.rebootNeeded, icon: "󰜉", text: updTab.rebootAsk ? "Clique encore pour redémarrer maintenant" : "Redémarre pour utiliser le nouveau noyau", c: Services.Theme.danger, act: "reboot" },
+                            { show: panel.upd.rebootNeeded, icon: "󰜉", text: updTab.rebootAsk ? "Clique encore pour redémarrer maintenant" : Services.Distro.ostree ? "Redémarre pour passer à " + (panel.upd.pendingVersion || "la nouvelle version") : "Redémarre pour utiliser le nouveau noyau", c: Services.Theme.danger, act: "reboot" },
                             { show: panel.upd.lastOpFailed, icon: "󰀦", text: panel.upd.lastOpTitle + " : annulée ou en erreur", c: Services.Theme.warning, act: "dismiss" },
                             { show: panel.upd.qtMismatch, icon: "󰀦", text: "Qt change sans quickshell : la barre peut planter", c: Services.Theme.warning, act: "" },
                             { show: panel.upd.repoError, icon: "󰀦", text: panel.upd.brokenRepos !== "" ? "Aucun miroir pour : " + panel.upd.brokenRepos : panel.upd.repoErrorText, c: Services.Theme.warning, act: "refresh" },
                             { show: panel.upd.aurError, icon: "󰀦", text: "AUR injoignable ou trop lent — réessayer", c: Services.Theme.warning, act: "refresh" },
                             { show: panel.upd.flatpakError, icon: "󰀦", text: "Flatpak injoignable — réessayer", c: Services.Theme.warning, act: "refresh" },
+                            { show: panel.upd.brewError, icon: "󰀦", text: "Homebrew injoignable — réessayer", c: Services.Theme.warning, act: "refresh" },
                             { show: panel.upd.pacnewCount > 0, icon: "󰈙", text: panel.plural(panel.upd.pacnewCount, "fichier .pacnew à fusionner", "fichiers .pacnew à fusionner") + (panel.upd.hasPacdiff ? "" : " (pacman-contrib absent)"), c: Services.Theme.warning, act: panel.upd.hasPacdiff ? "pacdiff" : "" },
                             { show: panel.upd.orphanCount > 0, icon: "󰩺", text: panel.plural(panel.upd.orphanCount, "paquet orphelin à supprimer", "paquets orphelins à supprimer"), c: Services.Theme.accent3, act: "orphans" }
                         ].filter(a => a.show)
@@ -455,9 +457,10 @@ Components.Pill {
                             spacing: 6
                             readonly property var items: [
                                 { id: "all", label: "Tout", n: panel.upd.count },
-                                { id: "repo", label: "Dépôts", n: panel.upd.repoCount },
+                                { id: "repo", label: panel.srcLabel("repo"), n: panel.upd.repoCount },
                                 { id: "aur", label: "AUR", n: panel.upd.aurCount },
-                                { id: "flatpak", label: "Flatpak", n: panel.upd.flatpakCount }
+                                { id: "flatpak", label: "Flatpak", n: panel.upd.flatpakCount },
+                                { id: "brew", label: "Homebrew", n: panel.upd.brewCount }
                             ].filter(t => t.id === "all" || t.n > 0)
                             visible: items.length > 2
                             Repeater {
@@ -545,7 +548,7 @@ Components.Pill {
                             visible: updTab.filter !== "all"
                             width: parent.width
                             icon: "󰚰"
-                            label: "Mettre à jour " + (updTab.filter === "aur" ? "l'AUR" : updTab.filter === "flatpak" ? "Flatpak" : "les dépôts") + " seulement"
+                            label: "Mettre à jour " + (updTab.filter === "aur" ? "l'AUR" : updTab.filter === "flatpak" ? "Flatpak" : updTab.filter === "brew" ? "Homebrew" : Services.Distro.ostree ? "le système" : "les dépôts") + " seulement"
                             tone: panel.srcColor(updTab.filter)
                             enabledBtn: !panel.upd.updateRunning
                             onActivated: panel.upd.runUpdate(updTab.filter)
@@ -569,7 +572,7 @@ Components.Pill {
                             spacing: 6; leftPadding: 4; bottomPadding: 2
                             Text { text: "󰎕"; font.pixelSize: 13; color: panel.upd.hasRecentNews ? Services.Theme.warning : Services.Theme.textDim }
                             Text {
-                                text: panel.upd.hasRecentNews ? "News Arch — à lire avant de mettre à jour" : "News Arch"
+                                text: panel.upd.hasRecentNews ? "News Arch — à lire avant de mettre à jour" : Services.Distro.ostree ? "Versions de Bazzite" : "News Arch"
                                 color: panel.upd.hasRecentNews ? Services.Theme.warning : Services.Theme.textDim
                                 font.pixelSize: 12; font.weight: Font.Bold
                             }
@@ -651,7 +654,9 @@ Components.Pill {
                     pacman: "Dépôts officiels",
                     paru: "Dépôts officiels + AUR",
                     yay: "Dépôts officiels + AUR",
-                    flatpak: "Applications Flathub, isolées du système"
+                    flatpak: "Applications Flathub, isolées du système",
+                    brew: "Outils pour le terminal",
+                    "rpm-ostree": "Dernier recours · redémarrage nécessaire"
                 })
                 onVisibleChanged: if (visible) Qt.callLater(searchField.focusField)
                 Component.onCompleted: {
@@ -796,7 +801,7 @@ Components.Pill {
                                         anchors.verticalCenter: resName.verticalCenter
                                         Components.PkgTag {
                                             visible: !resRow.isFlat
-                                            label: resRow.modelData.source === "repo" ? resRow.modelData.remote : panel.srcLabel(resRow.modelData.source)
+                                            label: resRow.modelData.source === "repo" ? resRow.modelData.remote.replace(/^copr:.*:([^:]+):[^:]+$/, "copr $1") : panel.srcLabel(resRow.modelData.source)
                                             tone: panel.srcColor(resRow.modelData.source)
                                         }
                                         Components.PkgTag { visible: resRow.modelData.outOfDate; label: "périmé"; tone: Services.Theme.warning }
@@ -853,7 +858,7 @@ Components.Pill {
                 width: parent.width
                 spacing: 10
 
-                property string filter: "explicit"   // explicit | deps | aur | flatpak | all
+                property string filter: "explicit"   // explicit | deps | aur | flatpak | brew | all
                 property string sort: "name"         // name | size | date
                 property string query: ""
                 property string expanded: ""         // source:nom de la ligne dépliée
@@ -866,7 +871,7 @@ Components.Pill {
                     const f = filter;
                     let list = panel.pm.packages.filter(p =>
                         (f === "all" || (f === "flatpak" ? p.source === "flatpak"
-                                      : f === "aur" ? p.source === "aur"
+                                      : f === "aur" || f === "brew" ? p.source === f
                                       : f === "deps" ? p.source !== "flatpak" && !p.explicit
                                       : p.explicit))
                         && (q === "" || p.search.indexOf(q) >= 0));
@@ -911,6 +916,7 @@ Components.Pill {
                                 { id: "deps", label: "Dépendances", n: panel.pm.depCount },
                                 { id: "aur", label: "AUR", n: panel.pm.aurCount },
                                 { id: "flatpak", label: "Flatpak", n: panel.pm.flatpakCount },
+                                { id: "brew", label: "Homebrew", n: panel.pm.brewCount },
                                 { id: "all", label: "Tout", n: panel.pm.packages.length }
                             ].filter(t => t.n > 0 || t.id === "explicit")
                             Repeater {
@@ -918,7 +924,7 @@ Components.Pill {
                                 delegate: Rectangle {
                                     required property var modelData
                                     readonly property bool sel: instTab.filter === modelData.id
-                                    readonly property color c: modelData.id === "aur" || modelData.id === "flatpak" ? panel.srcColor(modelData.id) : root.hue
+                                    readonly property color c: modelData.id === "aur" || modelData.id === "flatpak" || modelData.id === "brew" ? panel.srcColor(modelData.id) : root.hue
                                     width: ifRow.implicitWidth + 18; height: 28; radius: Services.Theme.radiusS
                                     color: sel ? panel.tint(c, 0.25) : ifArea.containsMouse ? Services.Theme.surfaceHi : Services.Theme.bgAlt
                                     border.width: sel ? 1 : 0; border.color: c
@@ -1073,8 +1079,8 @@ Components.Pill {
                                     width: parent.width; wrapMode: Text.WordWrap
                                     font.pixelSize: 11
                                     color: ir.core ? Services.Theme.danger : Services.Theme.textDim
-                                    text: ir.core ? "Essentiel au système : le retirer peut l'empêcher de démarrer."
-                                        : "D'autres paquets en ont besoin : retire-les d'abord (pacman refusera sinon)."
+                                    text: ir.core ? Services.Distro.ostree ? "LumiShell en a besoin : le retirer casse ta session Hyprland." : "Essentiel au système : le retirer peut l'empêcher de démarrer."
+                                        : "D'autres paquets en ont besoin : retire-les d'abord (" + (Services.Distro.ostree ? "brew" : "pacman") + " refusera sinon)."
                                 }
                                 Row {
                                     id: actRow
@@ -1093,7 +1099,7 @@ Components.Pill {
                                     // (sinon elle partira avec le nettoyage des orphelins)
                                     Components.SoftButton {
                                         id: garderBtn
-                                        visible: !ir.isFlat && !ir.modelData.explicit
+                                        visible: !ir.isFlat && !ir.modelData.explicit && !Services.Distro.ostree
                                         width: actRow.wideW
                                         icon: "󰐃"; label: "Garder"
                                         tone: Services.Theme.accent3

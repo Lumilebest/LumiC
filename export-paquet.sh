@@ -25,6 +25,12 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # realpath : si la sortie est un lien, écrit dans le fichier visé
 OUTPUT_FILE="$(realpath -m -- "${1:-$SCRIPT_DIR/paquet.txt}")"
 
+if ! command -v pacman &>/dev/null && command -v rpm-ostree &>/dev/null; then
+    echo "Sur Bazzite, la liste bazzite/paquet-bazzite.txt se modifie à la main." >&2
+    echo "Paquets ajoutés à ce système : rpm-ostree status ; brew leaves ; flatpak list --app" >&2
+    exit 1
+fi
+
 if ! command -v pacman &>/dev/null; then
     echo "✗ pacman est introuvable : ce script est prévu pour Arch Linux." >&2
     exit 1

@@ -37,7 +37,9 @@ Singleton {
         id: svcCheck
         running: true
         command: ["sh", "-c",
-            "for u in NetworkManager bluetooth power-profiles-daemon; do echo \"$u=$(systemctl is-active $u 2>/dev/null)\"; done; " +
+            "for u in NetworkManager bluetooth; do echo \"$u=$(systemctl is-active $u 2>/dev/null)\"; done; " +
+            // Bazzite / Fedora : même interface D-Bus, fournie par tuned-ppd
+            "echo \"power-profiles-daemon=$(systemctl is-active power-profiles-daemon tuned-ppd 2>/dev/null | grep -qx active && echo active || echo inactive)\"; " +
             "echo \"cliphist-watch=$(pgrep -x wl-paste >/dev/null 2>&1 && echo active || echo inactive)\"; " +
             "echo \"awww-daemon=$(pgrep -x awww-daemon >/dev/null 2>&1 && echo active || echo inactive)\""]
         stdout: StdioCollector {
@@ -841,6 +843,12 @@ Singleton {
                     }
                     seen[src] = out.length;
                     out.push(d);
+                }
+                // Bazzite : « / » est une image en lecture seule (overlay, écartée), le
+                // vrai disque n'apparaît que sous /etc, /var, /sysroot…
+                if (Distro.ostree && !out.some(d => d.mount === "/")) {
+                    const sys = out.find(d => /^\/(etc|var|sysroot)(\/|$)/.test(d.mount));
+                    if (sys) sys.mount = "/";
                 }
                 out.sort((a, b) => a.mount === "/" ? -1 : b.mount === "/" ? 1 : a.mount.localeCompare(b.mount));
                 root.disks = out;

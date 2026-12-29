@@ -1634,12 +1634,14 @@ static size_t next_scene(uint32_t random_value, size_t count) {
 
     struct { uint32_t remaining, last; } state;
     uint32_t all = (1u << count) - 1;
+    /* Bazzite, Fedora atomique : pas de logo Arch (scène 0) au hasard */
+    if (access("/run/ostree-booted", F_OK) == 0) all &= ~1u;
     if (pread(fd, &state, sizeof state, 0) != sizeof state ||
         state.remaining > all || state.last >= count) {
         state.remaining = all;
         state.last = 0;
     }
-    uint32_t choices = state.remaining;
+    uint32_t choices = state.remaining & all;
     if (!choices) {
         state.remaining = all;
         choices = all & ~(1u << state.last);

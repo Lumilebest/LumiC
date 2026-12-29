@@ -109,7 +109,7 @@ Item {
                     Text {
                         width: Math.min(implicitWidth, Services.Weather.failed ? 330 : 170)
                         elide: Text.ElideRight
-                        text: Services.Weather.failed ? (Services.SystemStats.lacks("curl") ? "Météo : curl manquant (sudo pacman -S curl)" : "Météo indisponible : wttr.in injoignable")
+                        text: Services.Weather.failed ? (Services.SystemStats.lacks("curl") ? "Météo : curl manquant (" + Services.Distro.command("sudo pacman -S curl") + ")" : "Météo indisponible : wttr.in injoignable")
                                                        : Services.Weather.condition
                         color: Services.Weather.failed ? Services.Theme.warning : Services.Theme.text
                         font.pixelSize: 14; font.weight: Font.Bold

@@ -5,15 +5,17 @@ import Quickshell.Io
 
 // Recherche / installation de paquets depuis le menu des mises à jour, avec
 // l'installeur choisi : pacman (dépôts), paru ou yay (dépôts + AUR), flatpak.
+// Bazzite (Distro.ostree) : flatpak, brew, ou rpm-ostree en dernier recours.
 // La recherche passe par scripts/search-packages.sh ; l'installation passe par
 // UpdatesX (même terminal détaché, même verrou, mêmes garde-fous que les MAJ).
 
 Singleton {
     id: root
 
-    property var installers: ["pacman"]          // ceux présents sur la machine
+    property var installers: Distro.ostree ? ["flatpak"] : ["pacman"]          // ceux présents sur la machine
     readonly property string installer: installers.indexOf(Store.pkgSearchInstaller) >= 0
                                         ? Store.pkgSearchInstaller
+                                        : Distro.ostree ? "flatpak"
                                         : (installers.indexOf("paru") >= 0 ? "paru" : installers.indexOf("yay") >= 0 ? "yay" : "pacman")
 
     property string query: ""
@@ -45,6 +47,8 @@ Singleton {
         const q = UpdatesX._q;
         let cmd;
         if (root.installer === "flatpak") cmd = "flatpak install " + q(pkg.remote || "flathub") + " " + q(pkg.name);
+        else if (Distro.ostree) cmd = "sh " + q(Quickshell.shellDir + "/scripts/install-package.sh") + " "
+                 + (pkg.remote === "cask" ? "cask" : root.installer) + " " + q(pkg.name);
         else cmd = "sh " + q(Quickshell.shellDir + "/scripts/install-package.sh") + " " + root.installer + " "
                  + q((root.installer !== "pacman" && pkg.remote ? pkg.remote + "/" : "") + pkg.name);
         UpdatesX.runInstall(pkg.name, cmd);
@@ -54,7 +58,16 @@ Singleton {
         const n = encodeURIComponent(pkg.name);
         return pkg.source === "aur" ? "https://aur.archlinux.org/packages/" + n
              : pkg.source === "flatpak" ? "https://flathub.org/apps/" + n
+             : pkg.source === "brew" ? "https://formulae.brew.sh/" + (pkg.remote === "cask" ? "cask/" : "formula/") + n
+             : Distro.ostree ? root._rpmUrl(pkg)
              : "https://archlinux.org/packages/?q=" + n;
+    }
+
+    // dépôt COPR ("copr:copr.fedorainfracloud.org:compte:projet") ou Fedora
+    function _rpmUrl(pkg) {
+        const c = (pkg.remote || "").match(/^copr:[^:]+:(?:group_)?([^:]+):([^:]+)$/);
+        return c ? "https://copr.fedorainfracloud.org/coprs/" + (/:group_/.test(pkg.remote) ? "g/" : "") + c[1] + "/" + c[2] + "/"
+                 : "https://packages.fedoraproject.org/pkgs/" + encodeURIComponent(pkg.name) + "/";
     }
 
     Timer { id: debounce; interval: 350; onTriggered: root._run() }
@@ -118,7 +131,8 @@ Singleton {
     // installeurs disponibles
     Process {
         running: true
-        command: ["sh", "-c", "echo pacman; for c in paru yay flatpak; do command -v $c >/dev/null 2>&1 && echo $c; done"]
+        command: ["sh", "-c", "if [ -e /run/ostree-booted ]; then echo flatpak; { [ -x /home/linuxbrew/.linuxbrew/bin/brew ] || command -v brew >/dev/null 2>&1; } && echo brew; echo rpm-ostree; exit; fi; " +
+                  "echo pacman; for c in paru yay flatpak; do command -v $c >/dev/null 2>&1 && echo $c; done"]
         stdout: StdioCollector {
             onStreamFinished: root.installers = this.text.trim().split("\n").filter(s => s.length > 0)
         }
