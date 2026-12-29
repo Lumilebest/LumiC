@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=lumikill
+Description=Terminal rouge sang de LumiC, dans l'esprit d'ULTRAKILL
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lumikill
+ScriptFile=/usr/share/plymouth/themes/lumikill/lumikill.script

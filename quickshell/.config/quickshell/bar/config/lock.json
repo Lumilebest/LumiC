@@ -1,0 +1,12 @@
+{
+  "widgets": ["Clock", "Weather", "Media", "Battery", "Notifications"],
+  "blur": true,
+  "blurAmount": 1.0,
+  "dim": 0.45,
+  "showWallpaper": true,
+  "showUser": true,
+  "showMediaTitle": false,
+  "clockSize": 96,
+  "timeFormat": "HH:mm",
+  "dateFormat": "dddd d MMMM"
+}

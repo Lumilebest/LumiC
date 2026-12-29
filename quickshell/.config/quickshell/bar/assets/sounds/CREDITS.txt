@@ -1,0 +1,5 @@
+click.wav, toggle.wav : Kenney "Interface Sounds" 1.0 (click_002, switch_002)
+https://kenney.nl/assets/interface-sounds — licence CC0 1.0 (domaine public)
+Convertis en mono et ramenés à un niveau plus doux.
+
+hover.wav, open.wav, close.wav : générés pour LumiShell.

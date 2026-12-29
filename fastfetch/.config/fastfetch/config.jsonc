@@ -1,0 +1,139 @@
+// Fastfetch — affiché à l'ouverture d'un terminal (fish_greeting).
+// Pas de logo ici : au greeting fish, anim.c lance fastfetch avec cette
+// config et dessine une scène ASCII animée à côté des infos.
+//
+// Mise en page : les infos dans une boîte fermée à coins arrondis, en trois
+// sections (système, bureau, matériel), chacune avec sa couleur ; le cadre
+// reste gris. Pour que le bord droit tombe juste, chaque valeur est remplie
+// à une largeur fixe de 32 caractères ({var<n} : complétée à n à droite,
+// {var>n} : à gauche), et les traits font 47 caractères en tout.
+// Les couleurs sont celles de la palette du terminal (1-15), donc elles
+// suivent le thème LumiShell. Les icônes demandent une Nerd Font.
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": { "type": "none" },
+  "display": {
+    "separator": " ",
+    "key": {
+      "width": 14
+    },
+    "color": {
+      "keys": "default",
+      "title": "blue",
+      "output": "default"
+    },
+    "bar": {
+      "char": {
+        "elapsed": "━",
+        "total": "━"
+      },
+      "border": {
+        "left": "",
+        "right": ""
+      },
+      "color": {
+        "elapsed": "auto",
+        "total": "90"
+      },
+      "width": 8
+    },
+    "percent": {
+      "type": [
+        "num",
+        "bar"
+      ],
+      "green": 50,
+      "yellow": 80,
+      "color": {
+        "green": "green",
+        "yellow": "yellow",
+        "red": "red"
+      }
+    }
+  },
+  "modules": [
+
+    {
+      "type": "title",
+      "format": "{#1;34}{user-name}{#0;90} @ {#1;36}{host-name}"
+    },
+    {
+      "type": "custom",
+      "format": "{#90}╭─{#1;34} 󰣇 système {#0;90}─────────────────────────────────╮"
+    },
+    {
+      "type": "os",
+      "key": "{#0;90}│ {#34}  os",
+      "format": "{name<14}{#90}{arch<18}{#0;90} │"
+    },
+    {
+      "type": "kernel",
+      "key": "{#0;90}│ {#34}  noyau",
+      "format": "{release<32}{#0;90} │"
+    },
+    {
+      "type": "packages",
+      "key": "{#0;90}│ {#34}󰏖  paquets",
+      "format": "{pacman>4} {#90}pacman {#0}· {flatpak-all>2} {#90}flatpak        {#0;90} │"
+    },
+    {
+      "type": "custom",
+      "format": "{#90}├─{#1;33}  bureau {#0;90}──────────────────────────────────┤"
+    },
+    {
+      "type": "wm",
+      "key": "{#0;90}│ {#33}  wm",
+      "format": "{pretty-name<32}{#0;90} │"
+    },
+    {
+      "type": "shell",
+      "key": "{#0;90}│ {#33}  shell",
+      "format": "{pretty-name<5}{#90}{version<27}{#0;90} │"
+    },
+    {
+      "type": "terminal",
+      "key": "{#0;90}│ {#33}  term",
+      "format": "{pretty-name<32}{#0;90} │"
+    },
+    {
+      "type": "custom",
+      "format": "{#90}├─{#1;35}  matériel {#0;90}────────────────────────────────┤"
+    },
+    {
+      "type": "cpu",
+      "key": "{#0;90}│ {#35}  cpu",
+      "format": "{?code-name}{code-name<27}{?}{/code-name}{name<27}{/}{#90}× {cores-logical<3}{#0;90} │"
+    },
+    {
+      "type": "gpu",
+      "key": "{#0;90}│ {#35}󰢮  gpu",
+      "format": "{name<32}{#0;90} │"
+    },
+    {
+      "type": "memory",
+      "key": "{#0;90}│ {#35}󰍛  ram",
+      "format": "{percentage-bar} {used>9}{#90} / {total<11}{#0;90} │"
+    },
+    {
+      "type": "disk",
+      "key": "{#0;90}│ {#35}󰋊  disque",
+      "format": "{size-percentage-bar} {size-used>10}{#90} / {size-total<10}{#0;90} │",
+      "folders": "/"
+    },
+    {
+      "type": "custom",
+      "format": "{#90}╰─────────────────────────────────────────────╯"
+    },
+    {
+      "type": "uptime",
+      "key": "{#0;90}  󰥔  allumé depuis",
+      "keyWidth": 20,
+      "format": "{#90}{?days}{days} j {?}{?hours}{hours} h {?}{minutes} min"
+    },
+    {
+      "type": "colors",
+      "symbol": "circle",
+      "paddingLeft": 2
+    }
+  ]
+}

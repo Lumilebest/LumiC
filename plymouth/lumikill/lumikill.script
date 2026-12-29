@@ -1,0 +1,269 @@
+# Thème « lumikill » : images dessinées par ../make-assets.py.
+# Le texte est en images : aucune police nécessaire au démarrage.
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+SEGMENTS = 40;
+STEP = 24;          # largeur d'un segment de la barre + espace
+mode = Plymouth.GetMode();
+booting = 1;
+if (mode == "shutdown" || mode == "reboot") booting = 0;
+
+if (mode == "shutdown") { title[0] = Image("off0.png"); title[1] = Image("off1.png"); title[2] = title[1]; }
+else if (mode == "reboot") { title[0] = Image("reboot0.png"); title[1] = Image("reboot1.png"); title[2] = title[1]; }
+else { for (i = 0; i < 3; i++) title[i] = Image("title" + i + ".png"); }
+
+for (i = 0; i < 3; i++) line[i].image = Image("line" + i + ".png");
+line[3].image = Image("creed.png");
+seg_on = Image("seg_on.png");
+seg_off = Image("seg_off.png");
+bullet_image = Image("bullet.png");
+
+log_image = Image("log.png");
+log_sprite = Sprite();
+flash_sprite = Sprite();
+flash_sprite.SetOpacity(0);
+title_sprite = Sprite(title[0]);
+cursor_sprite = Sprite(Image("cursor.png"));
+loading_sprite = Sprite(Image("loading.png"));
+password_sprite = Sprite(Image("password.png"));
+password_sprite.SetOpacity(0);
+message_sprite = Sprite();
+message_text = "";
+prompt_sprite = Sprite();
+entry_sprite = Sprite();
+scan_sprite = Sprite();
+for (i = 0; i < 4; i++) { line[i].sprite = Sprite(); line[i].shown = 0; }
+for (i = 0; i < SEGMENTS; i++) seg[i] = Sprite(seg_off);
+
+LOG_LINE = 26;      # hauteur d'une ligne de log.png
+log_total = Math.Int(log_image.GetHeight() / LOG_LINE);
+log_shown = 0;
+log_tick = 0;
+log_done = 0;       # 1 : écran principal
+CAL_ROWS = 12;
+cal_done = 0;       # 0 : tests de calibration, puis rafale
+at = 2;
+for (i = 0; i < CAL_ROWS; i++) {
+    cal[i].label = Sprite(Image("test" + i + ".png"));
+    cal[i].value = Sprite(Image("result" + i + ".png"));
+    cal[i].label.SetOpacity(0);
+    cal[i].value.SetOpacity(0);
+    cal[i].at = at;             # image où la ligne apparaît
+    cal[i].value_at = at + 5;   # le résultat tombe juste après
+    if (i > 4 && i < 9) at += 9; else at += 6;
+}
+CAL_END = at + 10;
+flash = 0;
+tick = 0;
+progress = 0;
+lit = 0;
+asking = 0;
+prompt_x = 0;
+for (i = 0; i < 40; i++) dot[i] = 0;   # points du mot de passe (global : créé dans une fonction, il serait local)
+width = 0;
+height = 0;
+
+# Recalculé si la définition change en cours de démarrage (pilote graphique)
+fun layout() {
+    global.width = Window.GetWidth();
+    global.height = Window.GetHeight();
+    global.left = Math.Max(Window.GetX() + 10, Math.Int(Window.GetX() + (width - SEGMENTS * STEP) / 2));
+    global.top = Math.Int(Window.GetY() + (height - 560) / 2);
+    if (title[0].GetWidth() > width) {   # petit écran : titre réduit
+        ratio = width / title[0].GetWidth();
+        for (i = 0; i < 3; i++) title[i] = title[i].Scale(Math.Int(title[i].GetWidth() * ratio), Math.Int(title[i].GetHeight() * ratio));
+        title_sprite.SetImage(title[0]);
+    }
+    title_sprite.SetPosition(left - 30, top + 66, 10);
+    if (!booting) title_sprite.SetPosition(Math.Int(Window.GetX() + (width - title[0].GetWidth()) / 2), Math.Int(Window.GetY() + (height - title[0].GetHeight()) / 2), 10);
+    for (i = 0; i < 4; i++) {
+        y = top + 236 + i * 40;
+        if (i == 3) y += 24;
+        line[i].y = y;
+        line[i].sprite.SetPosition(left, y, 10);
+    }
+    global.bar_y = top + 510;
+    loading_sprite.SetPosition(left, bar_y - 44, 10);
+    password_sprite.SetPosition(left, bar_y - 44, 10);
+    for (i = 0; i < SEGMENTS; i++) seg[i].SetPosition(left + i * STEP, bar_y, 10);
+    for (i = 0; i < 40; i++) if (dot[i]) dot[i].SetPosition(left + i * STEP, bar_y, 12);
+    prompt_sprite.SetPosition(left + prompt_x, bar_y - 44, 12);
+    entry_sprite.SetPosition(left, bar_y, 12);
+    message_sprite.SetPosition(left, bar_y + 48, 12);
+    scan_sprite.SetImage(Image("scan.png").Tile(width, height));
+    scan_sprite.SetPosition(Window.GetX(), Window.GetY(), 100);
+    log_sprite.SetPosition(Window.GetX() + 40, Window.GetY() + 20, 10);
+    for (i = 0; i < CAL_ROWS; i++) {
+        cal[i].label.SetPosition(left, top + 40 + i * 36, 10);
+        cal[i].value.SetPosition(left + 400, top + 40 + i * 36, 10);
+    }
+    flash_sprite.SetImage(Image("flash.png").Tile(width, height));
+    flash_sprite.SetPosition(Window.GetX(), Window.GetY(), 90);
+}
+
+fun show_bar(opacity) {
+    loading_sprite.SetOpacity(opacity);
+    for (i = 0; i < SEGMENTS; i++) seg[i].SetOpacity(opacity);
+}
+
+fun fill_bar() {
+    wanted = Math.Int(progress * SEGMENTS);
+    while (lit < wanted && lit < SEGMENTS) { seg[lit].SetImage(seg_on); global.lit++; }
+}
+
+# Tests : chaque ligne s'affiche, puis son résultat
+fun run_tests() {
+    for (i = 0; i < CAL_ROWS; i++) {
+        if (tick == cal[i].at) cal[i].label.SetOpacity(1);
+        if (tick == cal[i].value_at) cal[i].value.SetOpacity(1);
+    }
+    if (tick >= CAL_END) hide_tests();
+}
+fun hide_tests() {
+    global.cal_done = 1;
+    for (i = 0; i < CAL_ROWS; i++) { cal[i].label.SetOpacity(0); cal[i].value.SetOpacity(0); }
+}
+
+# Rafale : deux lignes par image, avec deux à-coups, puis flash rouge
+fun type_log() {
+    global.log_tick++;
+    if (log_tick > 12 && log_tick < 19) return;
+    if (log_tick > 27 && log_tick < 34) return;
+    if (log_shown >= log_total) { end_log(); return; }
+    global.log_shown = Math.Min(log_total, log_shown + 2);
+    shown = log_shown * LOG_LINE;
+    room = Math.Int((height - 40) / LOG_LINE) * LOG_LINE;
+    from = Math.Max(0, shown - room);
+    log_sprite.SetImage(log_image.Crop(0, from, log_image.GetWidth(), shown - from));
+}
+
+fun end_log() {
+    if (log_done) return;
+    hide_tests();
+    global.log_done = 1;
+    global.flash = 8;
+    log_sprite.SetOpacity(0);
+    title_sprite.SetOpacity(1);
+    if (!asking) show_bar(1);
+}
+
+# Écrit les lignes l'une après l'autre, comme un terminal
+fun type_lines() {
+    for (i = 0; i < 4; i++) {
+        full = line[i].image.GetWidth();
+        if (line[i].shown < full) {
+            line[i].shown = Math.Min(full, line[i].shown + 42);
+            line[i].sprite.SetImage(line[i].image.Crop(0, 0, line[i].shown, line[i].image.GetHeight()));
+            cursor_sprite.SetPosition(left + line[i].shown + 6, line[i].y + 3, 11);
+            return;
+        }
+    }
+}
+
+fun refresh() {
+    if (Window.GetWidth() != width || Window.GetHeight() != height) layout();
+    global.tick++;
+    if (!cal_done) { run_tests(); return; }
+    if (!log_done) { type_log(); return; }
+    if (flash > 0) { global.flash--; flash_sprite.SetOpacity(flash / 8); }
+    # deux secousses brèves toutes les ~2,5 s
+    beat = tick % 125;
+    if (beat == 60 || beat == 70) title_sprite.SetImage(title[1]);
+    if (beat == 63) title_sprite.SetImage(title[2]);
+    if (beat == 66 || beat == 72) title_sprite.SetImage(title[0]);
+    if (!booting) return;
+    type_lines();
+    if (tick % 50 == 0) cursor_sprite.SetOpacity(1);
+    if (tick % 50 == 25) cursor_sprite.SetOpacity(0);
+    fill_bar();
+}
+
+# Sans historique, Plymouth table sur 60 s : la barre resterait vide. On
+# avance donc aussi avec le temps (la moitié à 3 s), et on_quit la remplit.
+fun on_progress(duration, value) {
+    quick = duration / (duration + 3);
+    if (quick > value) value = quick;
+    if (value > progress) global.progress = value;
+}
+
+# Texte à droite de « PASSWORD REQUIRED » (x = 270), ou seul (x = 0)
+fun show_prompt(text, x) {
+    global.prompt_x = x;
+    prompt_sprite.SetImage(fit(Image.Text(text, 0.94, 0.93, 0.91, 1, "monospace 14"), x));
+    prompt_sprite.SetPosition(left + x, bar_y - 44, 12);
+    prompt_sprite.SetOpacity(1);
+}
+
+# Réduit un texte plus large que la place restante
+fun fit(image, x) {
+    room = width - (left - Window.GetX()) - x;
+    if (image.GetWidth() <= room || room < 1) return image;
+    return image.Scale(room, Math.Int(image.GetHeight() * room / image.GetWidth()));
+}
+
+fun hide_input() {
+    password_sprite.SetOpacity(0);
+    prompt_sprite.SetOpacity(0);
+    entry_sprite.SetOpacity(0);
+    for (i = 0; i < 40; i++) if (dot[i]) dot[i].SetOpacity(0);
+}
+
+fun on_normal() {
+    if (!asking) return;
+    global.asking = 0;
+    hide_input();
+    if (booting) show_bar(1);
+}
+
+# Disque chiffré : un carré par caractère, à la place de la barre
+fun on_password(prompt, count) {
+    global.asking = 1;
+    end_log();
+    show_bar(0);
+    entry_sprite.SetOpacity(0);
+    password_sprite.SetOpacity(1);
+    show_prompt(prompt, 270);
+    for (i = 0; i < 40; i++) {
+        if (i < count && !dot[i]) { global.dot[i] = Sprite(bullet_image); dot[i].SetPosition(left + i * STEP, bar_y, 12); }
+        if (dot[i]) { if (i < count) dot[i].SetOpacity(1); else dot[i].SetOpacity(0); }
+    }
+}
+
+# Question en clair : la réponse s'affiche à la place de la barre
+fun on_question(prompt, entry) {
+    global.asking = 1;
+    end_log();
+    show_bar(0);
+    hide_input();
+    show_prompt(prompt, 0);
+    entry_sprite.SetImage(fit(Image.Text("> " + entry, 0.94, 0.93, 0.91, 1, "monospace 14"), 0));
+    entry_sprite.SetPosition(left, bar_y, 12);
+    entry_sprite.SetOpacity(1);
+}
+
+# Messages du système (vérification du disque…)
+fun on_message(text) {
+    global.message_text = text;
+    image = fit(Image.Text(text, 0.9, 0.08, 0.11, 1, "monospace 14"), 0);
+    message_sprite.SetImage(image);
+    message_sprite.SetPosition(left, bar_y + 48, 12);
+    message_sprite.SetOpacity(1);
+}
+fun on_hide_message(text) { if (text == message_text) message_sprite.SetOpacity(0); }
+
+fun on_quit() { if (booting) { global.progress = 1; fill_bar(); } }
+
+layout();
+show_bar(0);
+cursor_sprite.SetOpacity(0);
+if (booting) title_sprite.SetOpacity(0);
+else { cal_done = 1; log_done = 1; }
+Plymouth.SetRefreshFunction(refresh);
+Plymouth.SetBootProgressFunction(on_progress);
+Plymouth.SetDisplayNormalFunction(on_normal);
+Plymouth.SetDisplayPasswordFunction(on_password);
+Plymouth.SetDisplayQuestionFunction(on_question);
+Plymouth.SetDisplayMessageFunction(on_message);
+Plymouth.SetHideMessageFunction(on_hide_message);
+Plymouth.SetQuitFunction(on_quit);

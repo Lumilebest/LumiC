@@ -1,0 +1,5 @@
+# Config PAM du verrou LumiShell. Mot de passe obligatoire : pam_unix sans
+# "nullok" refuse tout mot de passe vide.
+# Pour ajouter faillock / empreinte digitale, ajouter les modules ici.
+auth      required  pam_unix.so
+account   required  pam_unix.so

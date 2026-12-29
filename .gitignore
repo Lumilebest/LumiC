@@ -1,0 +1,11 @@
+# ~/Pictures peut pointer dans le dépôt via stow : seuls les fonds d'écran
+# sont versionnés, pas les captures ni les autres images
+/wallpaper/Pictures/*
+!/wallpaper/Pictures/Wallpaper/
+
+# Cache Python
+__pycache__/
+
+# Sauvegardes
+*.bak
+*.bak-*

@@ -1,0 +1,16 @@
+{
+  "bg": "#0a0712",
+  "bgAlt": "#140e21",
+  "surface": "#2b2044",
+  "surfaceHi": "#3d2e5e",
+  "accent": "#b368ff",
+  "accent2": "#ff6fa0",
+  "accent3": "#2fdfc4",
+  "text": "#f6f2fc",
+  "textDim": "#b5a8d8",
+  "danger": "#fb4d6b",
+  "success": "#34d399",
+  "warning": "#fbbf24",
+  "radius": 18,
+  "opacity": 0.96
+}
