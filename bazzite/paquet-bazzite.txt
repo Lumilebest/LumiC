@@ -30,7 +30,6 @@ rpm:slurp
 rpm:adw-gtk3-theme
 rpm:gnome-keyring
 rpm:sddm
-rpm:stow
 
 # ---------- Terminal ----------
 brew:bat
@@ -39,6 +38,7 @@ brew:fd
 brew:gh
 brew:micro
 brew:ripgrep
+brew:stow
 brew:zoxide
 cask:font-meslo-lg-nerd-font
 

@@ -72,13 +72,16 @@ Mêmes commandes : `download.sh` reconnaît Bazzite (45, bureau KDE) et passe pa
 `bazzite/install.sh`. `/usr` y est en lecture seule, donc **deux passages** :
 
 1. `./download.sh` ajoute Hyprland, Quickshell, kitty, SDDM… au système
-   (`rpm-ostree`), puis les outils Homebrew et les applications Flatpak ;
-2. redémarre, puis relance `./download.sh` : il lie les dotfiles, met fish par
-   défaut et active SDDM ;
+   (`rpm-ostree`), installe les outils Homebrew et les applications Flatpak, lie
+   les dotfiles et met fish par défaut ;
+2. redémarre, puis relance `./download.sh` : il active l'écran de connexion SDDM ;
 3. redémarre et choisis la session **Hyprland**. Plasma reste disponible.
 
 À savoir :
 
+- Si Bazzite est déjà en train de se mettre à jour, le script attend la fin. Si un
+  paquet système en bloque d'autres, il ajoute ceux qui passent et écrit les
+  détails dans `~/.cache/lumic-bazzite-erreur.txt`.
 - **Hyprland et Quickshell viennent d'un dépôt COPR** tenu par un particulier
   (`lionheartp/Hyprland`), Fedora ne les fournit pas. S'il prend du retard sur
   une nouvelle version de Fedora ou de Qt, la mise à jour du système attend.

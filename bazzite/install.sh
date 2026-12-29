@@ -5,8 +5,8 @@
 # ============================================================
 # Lancé par download.sh. /usr est en lecture seule : les paquets rpm
 # n'existent qu'après un redémarrage. Le script se lance donc deux fois :
-#   1. il ajoute les paquets, puis demande de redémarrer ;
-#   2. relancé, il lie les dotfiles et active SDDM.
+#   1. il ajoute les paquets, lie les dotfiles, puis demande de redémarrer ;
+#   2. relancé, il installe et active l'écran de connexion (SDDM).
 # Il voit seul où il en est et peut être relancé sans risque.
 #
 #   ./download.sh              installe
@@ -23,7 +23,12 @@ COPR="lionheartp/Hyprland"
 COPR_REPO="/etc/yum.repos.d/lionheartp-hyprland.repo"
 BREW="${LUMIC_BREW:-/home/linuxbrew/.linuxbrew/bin/brew}"   # remplaçable pour les tests
 
+REPORT="${XDG_CACHE_HOME:-$HOME/.cache}/lumic-bazzite-erreur.txt"
+
 source "$SCRIPT_DIR/lib/commun.sh" || exit 1
+
+# Outils Homebrew (stow) utilisables ici aussi, après ceux du système
+export PATH="$PATH:${BREW%/*}"
 
 WITH_PLYMOUTH=0
 for arg in "$@"; do
@@ -77,6 +82,35 @@ FLATPAK_FAILED=()
 
 section "PAQUETS SYSTÈME"
 
+# rpm-ostree ne fait qu'une opération à la fois, et Bazzite se met à jour tout
+# seul en arrière-plan : on attend la fin (30 min au plus).
+wait_ostree() {
+    local i
+    for ((i = 0; i < 360; i++)); do
+        [[ "$(rpm-ostree status --json 2>/dev/null | jq -r '.transaction // empty | tostring')" ]] || return 0
+        ((i)) || info "Bazzite se met déjà à jour : attente de la fin (Ctrl+C pour abandonner)..."
+        sleep 5
+    done
+    error "La mise à jour de Bazzite dure encore : relance ./download.sh plus tard."
+    return 1
+}
+
+# layer <commande rpm-ostree...> : affiche et garde la sortie dans $LAYER_LOG ;
+# recommence si une mise à jour a démarré entre-temps
+LAYER_LOG=""
+layer() {
+    local try
+    for try in 1 2 3; do
+        wait_ostree || return 1
+        LAYER_LOG="$(LC_ALL=C sudo rpm-ostree "$@" 2>&1 | tee -a /dev/stderr; exit "${PIPESTATUS[0]}")" && return 0
+        grep -q "Transaction in progress" <<< "$LAYER_LOG" || return 1
+        sleep 5
+    done
+    return 1
+}
+
+wait_ostree || exit 1
+
 if ! STATUS_JSON="$(rpm-ostree status --json)"; then
     error "rpm-ostree ne répond pas : rien n'a été installé."
     exit 1
@@ -105,6 +139,43 @@ done
 echo -e "  ${GREEN}Déjà installés            : $PRESENT${RESET}"
 echo -e "  ${YELLOW}En attente de redémarrage : $(( ${#RPM_MISSING[@]} - ${#RPM_TO_LAYER[@]} ))${RESET}"
 echo -e "  ${CYAN}À ajouter                 : ${#RPM_TO_LAYER[@]}${RESET}"
+
+# Échec groupé : un seul paquet peut bloquer tous les autres. Cherche lesquels
+# passent (simulation, rien n'est modifié), puis les ajoute ensemble.
+layer_partial() {
+    local package
+    local -a ok=()
+    info "Recherche des paquets qui bloquent (simulation, un par un)..."
+    for package in "${RPM_TO_LAYER[@]}"; do
+        wait_ostree || return 1
+        if sudo rpm-ostree install --dry-run --idempotent "${LOCAL[@]}" "$package" &>/dev/null; then
+            ok+=("$package")
+        else
+            error "Bloqué : $package"
+            RPM_FAILED+=("$package")
+        fi
+    done
+    # Aucun bloqué seul, ou tous : le conflit est ailleurs, rien à sauver ici
+    if [[ ${#ok[@]} -eq 0 || ${#RPM_FAILED[@]} -eq 0 ]] \
+       || ! layer install --idempotent "${LOCAL[@]}" "${ok[@]}"; then
+        RPM_FAILED=("${RPM_TO_LAYER[@]}")
+        return 1
+    fi
+    RPM_LAYERED=("${ok[@]}")
+}
+
+# De quoi comprendre l'échec sans tout recopier à la main
+write_report() {
+    mkdir -p "${REPORT%/*}"
+    {
+        echo "== erreur"; echo "$1"
+        echo; echo "== paquets en échec"; printf '%s\n' "${RPM_FAILED[@]}"
+        echo; echo "== rpm-ostree status"; rpm-ostree status
+        echo; echo "== versions déjà installées (et leur origine)"
+        rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE} | %{VENDOR}\n' | grep -iE '^(hypr|aquamarine|quickshell|awww|kitty|sddm|terra-xorg)' | sort
+        echo; echo "== dépôts"; ls /etc/yum.repos.d
+    } > "$REPORT" 2>&1
+}
 
 # Hyprland et Quickshell ne sont pas dans Fedora : dépôt COPR
 add_copr() {
@@ -142,27 +213,34 @@ if [[ ${#RPM_TO_LAYER[@]} -gt 0 ]]; then
             LOCAL=("$SHIM")
         fi
 
+        if rpm -q hyprland &>/dev/null; then
+            info "Hyprland $(rpm -q --qf '%{VERSION} (%{VENDOR})' hyprland) est déjà là : il est gardé."
+        fi
         info "Ajout de ${#RPM_TO_LAYER[@]} paquets au système (plusieurs minutes)..."
-        if sudo rpm-ostree install --idempotent "${LOCAL[@]}" "${RPM_TO_LAYER[@]}"; then
+        if layer install --idempotent "${LOCAL[@]}" "${RPM_TO_LAYER[@]}"; then
             RPM_LAYERED=("${RPM_TO_LAYER[@]}")
         else
             error "rpm-ostree a échoué : le système n'a pas été modifié (détail ci-dessus)."
-            if [[ ${#LOCAL[@]} -gt 0 && -t 0 ]] && rpm -q terra-xorg-x11-server-Xwayland &>/dev/null; then
+            if [[ ${#LOCAL[@]} -gt 0 && -t 0 ]] && grep -qiE "xwayland" <<< "$LAYER_LOG" && rpm -q terra-xorg-x11-server-Xwayland &>/dev/null; then
                 echo
-                echo "Si l'erreur parle de Xwayland ou de $SHIM_NAME, une autre méthode existe :"
+                echo "L'erreur vient de Xwayland. Une autre méthode existe :"
                 echo "remplacer le Xwayland de Bazzite (réglé pour les jeux) par celui de Fedora."
                 echo "Pour revenir en arrière : rpm-ostree override reset terra-xorg-x11-server-Xwayland"
                 if confirm "Essayer ce remplacement ?"; then
                     ARGS=(--install xorg-x11-server-Xwayland)
                     for package in "${RPM_TO_LAYER[@]}"; do ARGS+=(--install "$package"); done
-                    if sudo rpm-ostree override remove terra-xorg-x11-server-Xwayland "${ARGS[@]}"; then
+                    if layer override remove terra-xorg-x11-server-Xwayland "${ARGS[@]}"; then
                         RPM_LAYERED=("${RPM_TO_LAYER[@]}")
                     else
                         error "Le remplacement a échoué aussi : le système n'a pas été modifié."
                     fi
                 fi
             fi
-            [[ ${#RPM_LAYERED[@]} -gt 0 ]] || RPM_FAILED=("${RPM_TO_LAYER[@]}")
+            if [[ ${#RPM_LAYERED[@]} -eq 0 ]]; then
+                first_error="$LAYER_LOG"
+                layer_partial
+                write_report "$first_error"
+            fi
         fi
         [[ ${#RPM_LAYERED[@]} -gt 0 ]] && success "Paquets ajoutés : actifs après redémarrage."
     fi
@@ -236,7 +314,7 @@ else
 fi
 
 # ------------------------------------------------------------
-# Dotfiles, fish, SDDM : seulement une fois les paquets actifs
+# Dotfiles et fish tout de suite ; SDDM une fois les paquets actifs
 # ------------------------------------------------------------
 
 STOW_SUCCESS=()
@@ -296,7 +374,9 @@ if command -v stow &>/dev/null; then
         fi
     done
 
-    if [[ $WITH_PLYMOUTH -eq 1 ]]; then
+    if [[ $WITH_PLYMOUTH -eq 1 && $NEED_REBOOT -eq 1 ]]; then
+        PLYMOUTH_STATUS="après redémarrage (relance avec --plymouth)"
+    elif [[ $WITH_PLYMOUTH -eq 1 ]]; then
         section "ÉCRAN DE DÉMARRAGE"
         if "$SCRIPT_DIR/plymouth/install.sh"; then
             PLYMOUTH_STATUS="lumikill"
@@ -307,8 +387,11 @@ if command -v stow &>/dev/null; then
     fi
 
 else
-    [[ $NEED_REBOOT -eq 1 ]] || { SHELL_STATUS="impossible (stow absent)"; SDDM_STATUS="impossible"; }
-    [[ $WITH_PLYMOUTH -eq 1 ]] && PLYMOUTH_STATUS="après redémarrage (relance avec --plymouth)"
+    error "stow est introuvable (Homebrew) : dotfiles non liés."
+    SHELL_STATUS="impossible (stow absent)"
+    SDDM_STATUS="impossible (stow absent)"
+    [[ $WITH_PLYMOUTH -eq 1 ]] && PLYMOUTH_STATUS="pas encore"
+    STOW_FAILED=("tous (stow absent)")
 fi
 
 # ------------------------------------------------------------
@@ -346,6 +429,9 @@ if [[ $(( ${#RPM_FAILED[@]} + ${#BREW_FAILED[@]} + ${#FLATPAK_FAILED[@]} + ${#ST
     STATUS=1
 fi
 
+if [[ ${#RPM_FAILED[@]} -gt 0 ]]; then
+    warning "Des paquets système manquent. Détails à transmettre : ${REPORT/#$HOME/\~}"
+fi
 if [[ $NEED_REBOOT -eq 1 ]]; then
     warning "PAS ENCORE FINI : redémarre, puis relance ./download.sh pour la suite."
 elif [[ $STATUS -eq 0 ]]; then
