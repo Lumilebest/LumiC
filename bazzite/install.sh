@@ -16,8 +16,6 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PACKAGE_FILE="$SCRIPT_DIR/bazzite/paquet-bazzite.txt"
-SHIM="$SCRIPT_DIR/bazzite/lumic-xwayland.rpm"
-SHIM_NAME="lumic-xwayland"
 XWAYLAND="xorg-x11-server-Xwayland(x86-64)"
 COPR="lionheartp/Hyprland"
 COPR_REPO="/etc/yum.repos.d/lionheartp-hyprland.repo"
@@ -140,14 +138,29 @@ echo -e "  ${GREEN}Déjà installés            : $PRESENT${RESET}"
 echo -e "  ${YELLOW}En attente de redémarrage : $(( ${#RPM_MISSING[@]} - ${#RPM_TO_LAYER[@]} ))${RESET}"
 echo -e "  ${CYAN}À ajouter                 : ${#RPM_TO_LAYER[@]}${RESET}"
 
-# Échec groupé : un seul paquet peut bloquer tous les autres. Cherche lesquels
-# passent (simulation, rien n'est modifié), puis les ajoute ensemble.
+# Bazzite a déjà ce que ces deux paquets demandent, mais sous un autre nom :
+# un paquet vide fait le lien (voir les .spec). links_for <paquets...> remplit LOCAL.
+LOCAL=()
+links_for() {
+    LOCAL=()
+    [[ " $* " != *" hyprland "* ]] || add_link lumic-xwayland "$XWAYLAND"
+    [[ " $* " != *" sddm "* ]] || add_link lumic-fonds desktop-backgrounds-compat
+}
+add_link() {
+    rpm -q --whatprovides "$2" &>/dev/null || grep -q "$1" <<< "$PENDING_PKGS" \
+        || LOCAL+=("$SCRIPT_DIR/bazzite/$1.rpm")
+}
+
+# Échec groupé : un seul paquet peut bloquer tous les autres. Une simulation
+# écarte ceux dont les dépendances manquent ; si cela ne suffit pas (fichiers en
+# conflit, invisibles en simulation), chacun est ajouté pour de vrai, un par un.
 layer_partial() {
     local package
     local -a ok=()
     info "Recherche des paquets qui bloquent (simulation, un par un)..."
     for package in "${RPM_TO_LAYER[@]}"; do
-        wait_ostree || return 1
+        wait_ostree || break
+        links_for "$package"
         if sudo rpm-ostree install --dry-run --idempotent "${LOCAL[@]}" "$package" &>/dev/null; then
             ok+=("$package")
         else
@@ -155,13 +168,24 @@ layer_partial() {
             RPM_FAILED+=("$package")
         fi
     done
-    # Aucun bloqué seul, ou tous : le conflit est ailleurs, rien à sauver ici
-    if [[ ${#ok[@]} -eq 0 || ${#RPM_FAILED[@]} -eq 0 ]] \
-       || ! layer install --idempotent "${LOCAL[@]}" "${ok[@]}"; then
-        RPM_FAILED=("${RPM_TO_LAYER[@]}")
-        return 1
+    if [[ ${#ok[@]} -gt 0 && ${#RPM_FAILED[@]} -gt 0 ]]; then
+        links_for "${ok[@]}"
+        if layer install --idempotent "${LOCAL[@]}" "${ok[@]}"; then
+            RPM_LAYERED=("${ok[@]}")
+            return
+        fi
     fi
-    RPM_LAYERED=("${ok[@]}")
+    [[ ${#ok[@]} -gt 0 ]] || return
+    info "Ajout réel un par un (long : une à deux minutes par paquet)..."
+    for package in "${ok[@]}"; do
+        links_for "$package"
+        if layer install --idempotent "${LOCAL[@]}" "$package"; then
+            RPM_LAYERED+=("$package")
+        else
+            error "Bloqué : $package"
+            RPM_FAILED+=("$package")
+        fi
+    done
 }
 
 # De quoi comprendre l'échec sans tout recopier à la main
@@ -205,14 +229,7 @@ if [[ ${#RPM_TO_LAYER[@]} -gt 0 ]]; then
     if ! add_copr; then
         RPM_FAILED=("${RPM_TO_LAYER[@]}")
     else
-        LOCAL=()
-        # Le Xwayland de Bazzite ne porte pas le nom demandé par Hyprland
-        # (voir lumic-xwayland.spec)
-        if ! rpm -q --whatprovides "$XWAYLAND" &>/dev/null \
-           && ! grep -q "^$SHIM_NAME" <<< "$PENDING_PKGS"; then
-            LOCAL=("$SHIM")
-        fi
-
+        links_for "${RPM_TO_LAYER[@]}"
         if rpm -q hyprland &>/dev/null; then
             info "Hyprland $(rpm -q --qf '%{VERSION} (%{VENDOR})' hyprland) est déjà là : il est gardé."
         fi
@@ -221,14 +238,16 @@ if [[ ${#RPM_TO_LAYER[@]} -gt 0 ]]; then
             RPM_LAYERED=("${RPM_TO_LAYER[@]}")
         else
             error "rpm-ostree a échoué : le système n'a pas été modifié (détail ci-dessus)."
-            if [[ ${#LOCAL[@]} -gt 0 && -t 0 ]] && grep -qiE "xwayland" <<< "$LAYER_LOG" && rpm -q terra-xorg-x11-server-Xwayland &>/dev/null; then
+            if [[ "${LOCAL[*]}" == *lumic-xwayland* && -t 0 ]] && grep -qiE "xwayland" <<< "$LAYER_LOG" && rpm -q terra-xorg-x11-server-Xwayland &>/dev/null; then
                 echo
                 echo "L'erreur vient de Xwayland. Une autre méthode existe :"
                 echo "remplacer le Xwayland de Bazzite (réglé pour les jeux) par celui de Fedora."
                 echo "Pour revenir en arrière : rpm-ostree override reset terra-xorg-x11-server-Xwayland"
                 if confirm "Essayer ce remplacement ?"; then
+                    links_for sddm
                     ARGS=(--install xorg-x11-server-Xwayland)
                     for package in "${RPM_TO_LAYER[@]}"; do ARGS+=(--install "$package"); done
+                    for package in "${LOCAL[@]}"; do ARGS+=(--install "$package"); done
                     if layer override remove terra-xorg-x11-server-Xwayland "${ARGS[@]}"; then
                         RPM_LAYERED=("${RPM_TO_LAYER[@]}")
                     else

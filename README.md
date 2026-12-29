@@ -88,8 +88,9 @@ Mêmes commandes : `download.sh` reconnaît Bazzite (45, bureau KDE) et passe pa
 - **Liste des paquets** : `bazzite/paquet-bazzite.txt` (`rpm:`, `brew:`, `cask:`,
   `flatpak:`), à modifier à la main. Les applications sans équivalent (Yapfast,
   Aurora, PINCE…) y sont notées en commentaire.
-- **`lumic-xwayland.rpm`** : paquet vide qui déclare à Hyprland le Xwayland de
-  Bazzite. Source : `bazzite/lumic-xwayland.spec`.
+- **`lumic-xwayland.rpm`, `lumic-fonds.rpm`** : paquets vides qui déclarent à
+  Hyprland le Xwayland de Bazzite, et à SDDM ses fonds d'écran. Sources : les
+  `.spec` à côté.
 - **Écran de démarrage** : facultatif, `./download.sh --plymouth`. Il fait
   refabriquer l'image de démarrage à chaque mise à jour, donc plus lente.
 - **Revenir en arrière** : choisir l'entrée précédente au démarrage, ou
