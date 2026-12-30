@@ -1,6 +1,6 @@
 # LumiC
 
-Dotfiles perso pour **CachyOS** (Arch Linux : partiel) et **Bazzite** (voir plus bas) : Hyprland (config en Lua) et
+Dotfiles perso pour **CachyOS** (Arch Linux : partiel, voir plus bas) : Hyprland (config en Lua) et
 **LumiShell**, une barre et un shell complets écrits en QML avec
 [Quickshell](https://quickshell.org).
 
@@ -30,10 +30,11 @@ le système par `sddm/install.sh` (appelé par `download.sh`). De même,
 
 À la racine :
 
-- `download.sh` : installation complète, sur CachyOS comme sur Bazzite (voir plus bas) ;
-- `bazzite/` : installeur et liste de paquets de Bazzite ; `lib/` : code commun aux deux installeurs ;
-- `paquet.txt` : liste des paquets à installer (dépôts officiels, AUR notés `aur:<nom>` et applications Flathub notées `flatpak:<ID>`) ;
-- `export-paquet.sh` : régénère `paquet.txt` à partir des paquets installés explicitement et des applications Flatpak. Les lignes propres à l'autre PC sont gardées : pour retirer un paquet, efface sa ligne.
+- `download.sh` : installation complète (voir plus bas) ;
+- `paquet.txt` : paquets obligatoires, ceux dont le shell et la session ont besoin ;
+- `paquet-optionnel.txt` : le reste (Steam, Firefox, outils…), rangé en groupes à choisir. Les paquets AUR sont notés `aur:<nom>`, les applications Flathub `flatpak:<ID>` ;
+- `materiel.sh` : détecte la machine et installe ses pilotes (NVIDIA, AMD, Intel), son microcode et son firmware. `./materiel.sh --liste` montre le résultat sans rien installer ;
+- `export-paquet.sh` : ajoute à `paquet-optionnel.txt`, dans le groupe `[divers]`, les paquets installés ici et absents des listes. Ceux liés au matériel sont laissés de côté. Il ne retire rien : pour cela, efface la ligne.
 
 ## Installation
 
@@ -51,50 +52,33 @@ demandé une seule fois, sauf s'il y a des paquets AUR à installer. Dans ce cas
 leurs PKGBUILD s'affichent pour relecture et sudo le redemande à chaque
 installation. Le script :
 
-1. met le système à jour ;
-2. installe les paquets de `paquet.txt` (dépôts officiels, AUR via `yay`, puis Flatpak depuis Flathub) ;
-3. lie chaque paquet avec `stow`, en mettant de côté les fichiers réels qui
+1. demande quels groupes de paquets optionnels installer ;
+2. met le système à jour, puis installe les pilotes de la machine avec `materiel.sh` ;
+3. installe les paquets obligatoires et les groupes choisis (dépôts officiels, AUR via `yay`, puis Flatpak depuis Flathub) ;
+4. lie chaque paquet avec `stow`, en mettant de côté les fichiers réels qui
    gêneraient (par exemple le `hyprland.conf` généré au premier lancement de Hyprland) ;
-4. met fish comme shell par défaut, active SDDM et les services utilisés par la barre (NetworkManager…) ;
-5. affiche un résumé des réussites et des échecs.
+5. met fish comme shell par défaut, active SDDM et les services utilisés par la barre (NetworkManager…),
+   et t'ajoute au groupe `gamemode` s'il existe ;
+6. affiche un résumé des réussites et des échecs.
 
-Sans carte NVIDIA, les paquets NVIDIA et CUDA de la liste sont ignorés ; de
-même pour Limine si ce n'est pas le chargeur de démarrage installé. Sur un Arch
-sans les dépôts CachyOS, les paquets de CachyOS sont signalés introuvables.
+| Option                         | Effet                                              |
+|--------------------------------|----------------------------------------------------|
+| `--minimal`                    | seulement les paquets obligatoires, sans question  |
+| `--tout`                       | tous les groupes optionnels                        |
+| `--groupes jeux,applications`  | ces groupes-là                                     |
+| `--sans-materiel`              | ne touche ni aux pilotes ni au microcode           |
+
+Si Steam ou Wine sont choisis et que `multilib` est désactivé, le script propose de
+l'activer. Les NVIDIA GTX 750 à 1080 reçoivent le pilote 580xx de l'AUR sur Arch.
+
+Le noyau et le chargeur de démarrage restent ceux du système installé. Sur
+CachyOS, le pilote graphique est choisi par `chwd` ; sur Arch, par `materiel.sh`.
+Sans les dépôts CachyOS, le groupe `cachyos` n'est pas proposé et les autres
+paquets propres à CachyOS sont signalés introuvables.
 
 Il peut être relancé : ce qui est déjà en place est ignoré, mais le système est
 mis à jour à chaque fois. Un nouveau dossier à lier s'ajoute à `STOW_PACKAGES`
 dans `download.sh`.
-
-## Installation sur Bazzite
-
-Mêmes commandes : `download.sh` reconnaît Bazzite (45, bureau KDE) et passe par
-`bazzite/install.sh`. `/usr` y est en lecture seule, donc **deux passages** :
-
-1. `./download.sh` ajoute Hyprland, Quickshell, kitty, SDDM… au système
-   (`rpm-ostree`), installe les outils Homebrew et les applications Flatpak, lie
-   les dotfiles et met fish par défaut ;
-2. redémarre, puis relance `./download.sh` : il active l'écran de connexion SDDM ;
-3. redémarre et choisis la session **Hyprland**. Plasma reste disponible.
-
-À savoir :
-
-- Si Bazzite est déjà en train de se mettre à jour, le script attend la fin. Si un
-  paquet système en bloque d'autres, il ajoute ceux qui passent et écrit les
-  détails dans `~/.cache/lumic-bazzite-erreur.txt`.
-- **Hyprland et Quickshell viennent d'un dépôt COPR** tenu par un particulier
-  (`lionheartp/Hyprland`), Fedora ne les fournit pas. S'il prend du retard sur
-  une nouvelle version de Fedora ou de Qt, la mise à jour du système attend.
-- **Liste des paquets** : `bazzite/paquet-bazzite.txt` (`rpm:`, `brew:`, `cask:`,
-  `flatpak:`), à modifier à la main. Les applications sans équivalent (Yapfast,
-  Aurora, PINCE…) y sont notées en commentaire.
-- **`lumic-xwayland.rpm`, `lumic-fonds.rpm`** : paquets vides qui déclarent à
-  Hyprland le Xwayland de Bazzite, et à SDDM ses fonds d'écran. Sources : les
-  `.spec` à côté.
-- **Écran de démarrage** : facultatif, `./download.sh --plymouth`. Il fait
-  refabriquer l'image de démarrage à chaque mise à jour, donc plus lente.
-- **Revenir en arrière** : choisir l'entrée précédente au démarrage, ou
-  `rpm-ostree rollback`. Écran de connexion d'origine : `sddm/install.sh --remove`.
 
 ## Raccourcis principaux
 
@@ -147,7 +131,7 @@ propre à une machine : `~/.config/kitty/local.conf` ou `~/.config/fish/local.fi
 
 `cd` retient les dossiers visités (zoxide) : `cd lumi` suffit ensuite, `cdi`
 ouvre une liste. Abréviations : `c` (claude), `cr` (claude --continue), `gst`,
-`gd`, `gl`, `gpl` (git), `pi` (installer un paquet : pacman, ou brew sur Bazzite), `q` (quitter).
+`gd`, `gl`, `gpl` (git), `pi` (installer un paquet), `q` (quitter).
 
 ## LumiShell
 
@@ -182,9 +166,13 @@ rouge sang, avec une version pour l'arrêt et le redémarrage.
 
 ## Notes
 
-- **PC fixe ou portable** : `hyprland.lua` considère la machine comme le PC
-  fixe si `/proc/driver/nvidia/version` existe. Cela règle les écrans
-  (DP-1 240 Hz + DP-3 ultrawide, ou eDP-1), les variables NVIDIA, le VRR et le tearing.
+- **Adaptation au PC** : `hyprland.lua` lit le châssis, la batterie et les cartes
+  graphiques. Portable : écran interne, sans VRR ni tearing. Carte NVIDIA qui
+  affiche le bureau : variables et contournements NVIDIA ; un portable hybride
+  garde ceux de sa puce Intel ou AMD. Les deux écrans Acer sont reconnus par leur
+  modèle, quel que soit le port ; tout autre écran prend son mode préféré.
+- **Réglage propre à un PC** : `~/.config/hypr/local.lua` (hors du dépôt), chargé en dernier.
+- **Contrôler les pilotes** : `./materiel.sh --verif`.
 - **Modifier la config** : `~/.config/hypr/hyprland.lua` et `~/.config/quickshell/bar`
   sont des liens vers ce dépôt. On édite directement les fichiers du dépôt.
-- **Mettre à jour la liste des paquets** : `./export-paquet.sh`, puis commiter `paquet.txt`.
+- **Mettre à jour la liste des paquets** : `./export-paquet.sh`, puis ranger le groupe `[divers]` et commiter `paquet-optionnel.txt`.

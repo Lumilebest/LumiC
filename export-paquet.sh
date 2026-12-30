@@ -1,128 +1,85 @@
 #!/bin/bash
 
 # ============================================================
-# Arch Linux - Export des paquets installés vers paquet.txt
+# Arch Linux - Ajoute les nouveaux paquets à paquet-optionnel.txt
 # ============================================================
-# Usage : ./export-paquet.sh [fichier_de_sortie]
-# Par défaut, écrit paquet.txt à côté du script.
+# Usage : ./export-paquet.sh [--liste]
+#   --liste : montre ce qui serait ajouté, sans rien écrire
 #
-# On exporte les paquets installés EXPLICITEMENT (pas les
-# dépendances, pacman les réinstallera tout seul), séparés en :
-#   - paquets des dépôts officiels
-#   - paquets AUR / étrangers (yay, paru, ...), notés aur:<nom>
-#   - applications Flatpak de Flathub, notées flatpak:<ID>
-#     (ex : flatpak:com.spotify.Client)
+# Prend les paquets installés EXPLICITEMENT (pas les dépendances, pacman les
+# réinstallera tout seul) et les applications Flatpak de Flathub. Ceux qui ne
+# sont dans aucune liste vont à la fin, dans le groupe [divers] : à toi de les
+# déplacer dans le bon groupe, ou dans paquet.txt si le shell en a besoin.
 #
-# La liste est commune au PC fixe et au portable : une ligne déjà
-# présente mais absente de cette machine est gardée et signalée. Pour
-# la retirer, efface-la à la main.
+# Les paquets liés au matériel sont laissés de côté : c'est materiel.sh qui
+# les choisit sur chaque machine. Rien n'est retiré des listes.
 # ============================================================
 
 set -uo pipefail
 export LC_ALL=C # même ordre de tri partout, sinon git voit des différences
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# realpath : si la sortie est un lien, écrit dans le fichier visé
-OUTPUT_FILE="$(realpath -m -- "${1:-$SCRIPT_DIR/paquet.txt}")"
+REQUIRED_FILE="$SCRIPT_DIR/paquet.txt"
+OPTIONAL_FILE="$SCRIPT_DIR/paquet-optionnel.txt"
 
-if ! command -v pacman &>/dev/null && command -v rpm-ostree &>/dev/null; then
-    echo "Sur Bazzite, la liste bazzite/paquet-bazzite.txt se modifie à la main." >&2
-    echo "Paquets ajoutés à ce système : rpm-ostree status ; brew leaves ; flatpak list --app" >&2
-    exit 1
-fi
+case "${1:-}" in
+    ""|--liste) ;;
+    *) echo "Usage : ./export-paquet.sh [--liste]" >&2; exit 2 ;;
+esac
 
 if ! command -v pacman &>/dev/null; then
     echo "✗ pacman est introuvable : ce script est prévu pour Arch Linux." >&2
     exit 1
 fi
+for file in "$REQUIRED_FILE" "$OPTIONAL_FILE"; do
+    [[ -f "$file" ]] || { echo "✗ Fichier introuvable : $file" >&2; exit 1; }
+done
 
-REPO_LIST="$(pacman -Qqen)"
-if [[ -z "$REPO_LIST" ]]; then
-    echo "✗ pacman ne liste aucun paquet : $OUTPUT_FILE n'est pas modifié." >&2
+INSTALLED="$(pacman -Qqen)"
+if [[ -z "$INSTALLED" ]]; then
+    echo "✗ pacman ne liste aucun paquet : rien n'est modifié." >&2
     exit 1
 fi
-mapfile -t REPO_PACKAGES < <(sort -u <<< "$REPO_LIST")
-mapfile -t AUR_PACKAGES  < <(pacman -Qqem | sort -u | sed 's/^/aur:/')
+INSTALLED+=$'\n'"$(pacman -Qqem | sed 's/^/aur:/')"
 
 # Seules les applications sont listées : flatpak réinstalle les
 # runtimes tout seul. download.sh ne connaît que le dépôt Flathub.
-FLATPAK_APPS=()
-FLATPAK_OTHER=()
 if command -v flatpak &>/dev/null; then
     if ! FLATPAK_LIST="$(flatpak list --app --columns=application,origin)"; then
-        echo "✗ Impossible de lister les applications Flatpak : $OUTPUT_FILE n'est pas modifié." >&2
+        echo "✗ Impossible de lister les applications Flatpak : rien n'est modifié." >&2
         exit 1
     fi
-    mapfile -t FLATPAK_APPS  < <(awk -F '\t' '$1 != "" && $2 == "flathub" { print "flatpak:" $1 }' <<< "$FLATPAK_LIST" | sort -u)
-    mapfile -t FLATPAK_OTHER < <(awk -F '\t' '$1 != "" && $2 != "flathub" { print $1 " (" $2 ")" }' <<< "$FLATPAK_LIST" | sort -u)
+    INSTALLED+=$'\n'"$(awk -F '\t' '$1 != "" && $2 == "flathub" { print "flatpak:" $1 }' <<< "$FLATPAK_LIST")"
+    OTHER="$(awk -F '\t' '$1 != "" && $2 != "flathub" { print "  - " $1 " (" $2 ")" }' <<< "$FLATPAK_LIST")"
+    [[ -n "$OTHER" ]] && printf '! Applications Flatpak hors Flathub, non exportées :\n%s\n' "$OTHER" >&2
 fi
 
-# Lignes de l'ancienne liste sans équivalent ici, comparées sans "aur:"
-KEPT=()
-if [[ -f "$OUTPUT_FILE" ]]; then
-    mapfile -t KEPT < <(
-        printf '%s\n' "${REPO_PACKAGES[@]}" "${AUR_PACKAGES[@]}" "${FLATPAK_APPS[@]}" \
-            | awk '
-                { name = $1; sub(/^aur:/, "", name) }
-                NR == FNR { here[name] = 1; next }
-                /^[[:space:]]*(#|$)/ || (name in here) { next }
-                { print $1 }
-            ' - "$OUTPUT_FILE" | sort -u
-    )
-fi
-for entry in "${KEPT[@]}"; do
-    case "$entry" in
-        aur:*)     AUR_PACKAGES+=("$entry") ;;
-        flatpak:*) FLATPAK_APPS+=("$entry") ;;
-        *)         REPO_PACKAGES+=("$entry") ;;
-    esac
-done
-if [[ ${#KEPT[@]} -gt 0 ]]; then
-    mapfile -t REPO_PACKAGES < <(printf '%s\n' "${REPO_PACKAGES[@]}" | sort -u)
-    mapfile -t AUR_PACKAGES  < <(printf '%s\n' "${AUR_PACKAGES[@]}" | sed '/^$/d' | sort -u)
-    mapfile -t FLATPAK_APPS  < <(printf '%s\n' "${FLATPAK_APPS[@]}" | sed '/^$/d' | sort -u)
+# Absents des deux listes, comparés sans "aur:"
+mapfile -t NEW < <(
+    sort -u <<< "$INSTALLED" | "$SCRIPT_DIR/materiel.sh" --filtre | awk '
+        { name = $1; sub(/^aur:/, "", name) }
+        FILENAME != "-" { if ($0 !~ /^[[:space:]]*(#|\[|$)/) known[name] = 1; next }
+        name != "" && !(name in known) { print $1 }
+    ' "$REQUIRED_FILE" "$OPTIONAL_FILE" -
+)
+
+if [[ ${#NEW[@]} -eq 0 ]]; then
+    echo "✓ Les listes sont à jour."
+    exit 0
 fi
 
-TMP_FILE="$(mktemp "${OUTPUT_FILE}.XXXXXX")" || exit 1
+echo "Absents des listes : ${#NEW[@]}"
+printf '  - %s\n' "${NEW[@]}"
+[[ "${1:-}" == --liste ]] && exit 0
+
+# Écriture atomique : un échec en cours de route ne tronque pas la liste.
+TMP_FILE="$(mktemp "$OPTIONAL_FILE.XXXXXX")" || exit 1
 trap 'rm -f "$TMP_FILE"' EXIT
-
-{
-    echo "# ============================================================"
-    echo "# Liste des paquets - générée le $(date '+%Y-%m-%d %H:%M')"
-    echo "# Machine : $(uname -n)"
-    echo "# Une ligne = un paquet. Les lignes vides et # sont ignorées."
-    echo "# ============================================================"
-    echo
-    echo "# ---------- Dépôts officiels (${#REPO_PACKAGES[@]}) ----------"
-    if [[ ${#REPO_PACKAGES[@]} -gt 0 ]]; then
-        printf '%s\n' "${REPO_PACKAGES[@]}"
-    fi
-    echo
-    echo "# ---------- AUR / paquets étrangers (${#AUR_PACKAGES[@]}) ----------"
-    if [[ ${#AUR_PACKAGES[@]} -gt 0 ]]; then
-        printf '%s\n' "${AUR_PACKAGES[@]}"
-    fi
-    echo
-    echo "# ---------- Flatpak / Flathub (${#FLATPAK_APPS[@]}) ----------"
-    if [[ ${#FLATPAK_APPS[@]} -gt 0 ]]; then
-        printf '%s\n' "${FLATPAK_APPS[@]}"
-    fi
-} > "$TMP_FILE"
-
-# Écriture atomique : un échec en cours de route ne tronque pas paquet.txt.
-chmod 644 "$TMP_FILE" && mv -f "$TMP_FILE" "$OUTPUT_FILE" || exit 1
-
-echo "✓ $(( ${#REPO_PACKAGES[@]} + ${#AUR_PACKAGES[@]} + ${#FLATPAK_APPS[@]} )) paquets écrits dans : $OUTPUT_FILE"
-echo "  - dépôts officiels : ${#REPO_PACKAGES[@]}"
-echo "  - AUR / étrangers  : ${#AUR_PACKAGES[@]}"
-echo "  - Flatpak          : ${#FLATPAK_APPS[@]}"
-
-if [[ ${#FLATPAK_OTHER[@]} -gt 0 ]]; then
-    echo "! Applications Flatpak hors Flathub, non exportées :" >&2
-    printf '  - %s\n' "${FLATPAK_OTHER[@]}" >&2
-fi
-
-if [[ ${#KEPT[@]} -gt 0 ]]; then
-    echo "! Gardés dans la liste, mais pas installés explicitement ici : ${#KEPT[@]}"
-    printf '  - %s\n' "${KEPT[@]}"
-fi
+new_lines="$(printf '%s\n' "${NEW[@]}")"
+NEW_LINES="$new_lines" awk '
+    { print }
+    $1 == "[divers]" { print ENVIRON["NEW_LINES"]; done = 1 }
+    END { if (!done) print "\n[divers] Ajoutés par export-paquet.sh, à ranger\n" ENVIRON["NEW_LINES"] }
+' "$OPTIONAL_FILE" > "$TMP_FILE" \
+    && chmod 644 "$TMP_FILE" && mv -f "$TMP_FILE" "$OPTIONAL_FILE" || exit 1
+echo "✓ Ajoutés au groupe [divers] de $OPTIONAL_FILE"

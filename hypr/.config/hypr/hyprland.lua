@@ -8,18 +8,96 @@
 
 -- See https://wiki.hypr.land/Configuring/Basics/Monitors/
 
--- Détection PC fixe (GPU NVIDIA dédiée présente) vs laptop
--- Évalué UNE seule fois (avant : un popen lspci à chaque appel, ~8 fois
--- par rechargement). Test sur le pilote NVIDIA chargé, sans processus.
-local IS_DESKTOP = (function()
-    local f = io.open("/proc/driver/nvidia/version", "r")
-    if f then f:close() return true end
+-- Détection de la machine, une seule fois par chargement et sans lancer de
+-- processus : seulement des lectures dans /sys et /proc. Pour un réglage propre
+-- à un PC : ~/.config/hypr/local.lua (chargé à la fin, hors du dépôt).
+-- LUMIC_RACINE : autre racine que /, pour simuler une machine.
+local ROOT = os.getenv("LUMIC_RACINE") or ""
+local function readFile(path, format)
+    local f = io.open(ROOT .. path, "rb")
+    if not f then return nil end
+    local ok, v = pcall(f.read, f, format or "l")
+    f:close()
+    return ok and v or nil
+end
+local function fileExists(path)
+    local f = io.open(ROOT .. path, "rb")
+    if f then f:close() end
+    return f ~= nil
+end
+
+-- Cartes graphiques : { ["0x10de"] = true, ... } et celle qui affiche au démarrage
+local GPUS, BOOT_GPU = {}, nil
+for i = 0, 9 do
+    local dir = "/sys/class/drm/card" .. i .. "/device/"
+    local vendor = readFile(dir .. "vendor")
+    if vendor then
+        GPUS[vendor] = true
+        if readFile(dir .. "boot_vga") == "1" then BOOT_GPU = vendor end
+    end
+end
+
+-- Portable : type de châssis, sinon présence d'une batterie de PC
+local IS_LAPTOP = (function()
+    local laptop = { ["8"]=true, ["9"]=true, ["10"]=true, ["11"]=true, ["14"]=true, ["30"]=true, ["31"]=true, ["32"]=true }
+    if laptop[readFile("/sys/class/dmi/id/chassis_type") or ""] then return true end
+    for _, name in ipairs({ "BAT0", "BAT1", "BAT2", "BATT", "CMB0" }) do
+        if readFile("/sys/class/power_supply/" .. name .. "/type") == "Battery" then return true end
+    end
     return false
 end)()
-local function isDesktop() return IS_DESKTOP end
+
+-- Parcourt les ports où un écran est branché : fn("DP-1", dossier, vendeur)
+local PORTS = {}
+for _, kind in ipairs({ "eDP", "LVDS", "DSI", "DP", "HDMI-A", "DVI-D", "DVI-I" }) do
+    for n = 1, 8 do PORTS[#PORTS + 1] = kind .. "-" .. n end
+end
+local function eachPort(fn)
+    for card = 0, 9 do
+        local vendor = readFile("/sys/class/drm/card" .. card .. "/device/vendor")
+        if vendor then
+            for _, port in ipairs(PORTS) do
+                local dir = "/sys/class/drm/card" .. card .. "-" .. port .. "/"
+                if readFile(dir .. "status") == "connected" then
+                    local r = fn(port, dir, vendor)
+                    if r then return r end
+                end
+            end
+        end
+    end
+end
+-- Carte qui affiche le bureau : celle de l'écran interne, sinon celle où des
+-- écrans sont branchés. boot_vga ne sert qu'à départager : sur un portable
+-- hybride récent il peut désigner la carte NVIDIA, et sur un PC fixe la puce
+-- intégrée alors que les écrans sont sur la carte dédiée.
+local DISPLAY_GPU = (function()
+    local internal, first, boot
+    eachPort(function(port, _, vendor)
+        if port:find("^eDP") or port:find("^LVDS") or port:find("^DSI") then internal = internal or vendor end
+        if vendor == BOOT_GPU then boot = vendor end
+        first = first or vendor
+    end)
+    return (IS_LAPTOP and internal) or boot or first or BOOT_GPU
+end)()
+local NVIDIA_MAIN = fileExists("/proc/driver/nvidia/version")
+    and (DISPLAY_GPU == nil or DISPLAY_GPU == "0x10de")
+
+-- Port d'un écran, d'après son nom de modèle ; nil s'il n'est pas branché
+local function findScreen(model)
+    return eachPort(function(port, dir)
+        local edid = readFile(dir .. "edid", "a")
+        return edid and edid:find(model, 1, true) and port
+    end)
+end
+
+-- Écrans du bureau de Lumi, reconnus par leur modèle quel que soit le port.
+-- "desc:" marche aussi pour un écran allumé après le démarrage.
+local GAME_SCREEN      = "desc:Acer Technologies XB253Q"      -- 240 Hz, principal
+local WIDE_SCREEN      = "desc:Acer Technologies Acer X34A"   -- ultrawide
+local GAME_SCREEN_PORT = findScreen("XB253Q")
 
 -- Fallback pour tout écran non explicitement listé ci-dessous :
--- résolution native + refresh rate max supportés par le panel.
+-- résolution et fréquence préférées par l'écran, échelle automatique.
 hl.monitor({
     output   = "",
     mode     = "preferred",
@@ -31,40 +109,38 @@ hl.monitor({
 -- Hyprland), décommenter :
 -- hl.monitor({ output = "Unknown-1", disabled = true })
 
-if isDesktop() then
-    -- === PC FIXE ===
+-- VRR : géré globalement par misc.vrr (plein écran seulement), cf MISC.
+-- Acer XB253Q (240Hz), écran principal / jeu.
+-- Note : le panel remonte "vrrCapable: yes" (vérifié avec hyprctl
+-- monitors, 0.57.2) ; si ça repasse à "no", activer Adaptive-Sync /
+-- FreeSync dans le menu OSD de l'écran.
+hl.monitor({
+    output   = GAME_SCREEN,
+    mode     = "1920x1080@239.76",
+    position = "0x0",
+    scale    = "1",
+})
+-- Acer X34A (ultrawide 3440x1440@60, VRR capable), à droite.
+hl.monitor({
+    output   = WIDE_SCREEN,
+    mode     = "3440x1440@59.97",
+    position = "1920x0",
+    scale    = "1",
+})
 
-    -- Les deux écrans sont branchés sur la RTX 2070 SUPER.
-    -- VRR : géré globalement par misc.vrr (plein écran seulement), cf MISC.
-
-    -- Acer XB253Q (240Hz) — DP-1, écran principal / jeu.
-    -- Note : le panel remonte "vrrCapable: yes" (vérifié avec hyprctl
-    -- monitors, 0.57.2) ; si ça repasse à "no", activer Adaptive-Sync /
-    -- FreeSync dans le menu OSD de l'écran.
-    hl.monitor({
-        output   = "DP-1",
-        mode     = "1920x1080@239.76",
-        position = "0x0",
-        scale    = "1",
-    })
-
-    -- Acer X34A (ultrawide 3440x1440@60, VRR capable) — DP-3, à droite.
-    hl.monitor({
-        output   = "DP-3",
-        mode     = "3440x1440@59.97",
-        position = "1920x0",
-        scale    = "1",
-    })
-else
-    -- === PC PORTABLE ===
-
-    -- Écran interne — bridé à 40fps (demandé), résolution max du panel.
-    hl.monitor({
-        output   = "eDP-1",
-        mode     = "1920x1080@40",
-        position = "0x0",
-        scale    = "1",
-    })
+-- Écran interne d'un portable. Dalle 1920x1080 : bridée à 40fps (demandé).
+-- Toute autre dalle garde sa définition, avec une échelle automatique.
+if IS_LAPTOP then
+    eachPort(function(port, dir)
+        if not port:find("^eDP") then return end
+        local fullHd = readFile(dir .. "modes") == "1920x1080"
+        hl.monitor({
+            output   = port,
+            mode     = fullHd and "1920x1080@40" or "preferred",
+            position = "0x0",
+            scale    = fullHd and "1" or "auto",
+        })
+    end)
 end
 
 ---------------------
@@ -111,8 +187,8 @@ hl.on("hyprland.start", function ()
    -- un jeu plein écran peut s'ouvrir à la résolution de l'ultrawide
    -- (FAQ Hyprland "Fullscreen applications open with secondary
    -- monitor's resolution").
-   if isDesktop() then
-      hl.exec_cmd("xrandr --output DP-1 --primary")
+   if GAME_SCREEN_PORT then
+      hl.exec_cmd("xrandr --output " .. GAME_SCREEN_PORT .. " --primary")
    end
 end)
 
@@ -126,17 +202,19 @@ end)
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
 
--- Driver VA-API : dépend du GPU qui doit décoder/encoder (Parsec, navigateurs,
--- etc.). Avant ce fix, iHD (Intel) était forcé partout, y compris sur le PC
--- fixe -> aucune appli ne pouvait choisir le decoder NVIDIA (RTX 2070 SUPER),
--- d'où "pas de bon decoder" dans Parsec. On conditionne donc comme pour les
--- moniteurs : NVIDIA sur PC fixe, Intel iGPU (iHD) sur le laptop.
-if isDesktop() then
-    hl.env("LIBVA_DRIVER_NAME", "nvidia") -- nvidia-vaapi-driver (paquet AUR/repo "libva-nvidia-driver")
-    hl.env("NVD_BACKEND", "direct")       -- requis par nvidia-vaapi-driver pour le pont VA-API -> NVDEC/NVENC
+-- Driver VA-API (décodage vidéo : navigateurs, Parsec...) : celui de la carte
+-- qui affiche, et seulement s'il est installé. Un mauvais choix ici coupe le
+-- décodage partout ; dans le doute, libva choisit seul (AMD, nouveau, VM,
+-- vieux Intel en i965).
+local function hasVaapi(name) return fileExists("/usr/lib/dri/" .. name .. "_drv_video.so") end
+if NVIDIA_MAIN then
+    if hasVaapi("nvidia") then
+        hl.env("LIBVA_DRIVER_NAME", "nvidia") -- nvidia-vaapi-driver (paquet AUR/repo "libva-nvidia-driver")
+        hl.env("NVD_BACKEND", "direct")       -- requis par nvidia-vaapi-driver pour le pont VA-API -> NVDEC/NVENC
+    end
     hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia") -- recommandé par le wiki Hyprland (NVIDIA)
-else
-    hl.env("LIBVA_DRIVER_NAME", "iHD") -- intel-media-driver (iHD) plutot que l'ancien i965
+elseif DISPLAY_GPU == "0x8086" and hasVaapi("iHD") and not hasVaapi("i965") then
+    hl.env("LIBVA_DRIVER_NAME", "iHD") -- intel-media-driver
 end
 hl.env("QT_QPA_PLATFORMTHEME", "qt5ct")
 hl.env("ELECTRON_OZONE_PLATFORM_HINT", "auto") -- Discord/VSCode/... en Wayland natif (plus net, moins de lag que XWayland)
@@ -192,10 +270,10 @@ hl.config({
         -- partout : Hyprland ne l'utilise qu'en plein écran, si la fenêtre
         -- le demande ou si une règle "immediate" la vise (cf WINDOW RULES)
         -- -> le bureau/animations restent inchangés.
-        -- Tearing utile seulement sur PC fixe (DP-1 240Hz, jeux type
+        -- Tearing utile seulement sur PC fixe (écran 240Hz, jeux type
         -- CS2) : moins de latence en plein écran. Inutile sur laptop
         -- (écran 40fps, pas de gain, désactivé par simplicité/stabilité).
-        allow_tearing = isDesktop(),
+        allow_tearing = not IS_LAPTOP,
 
         layout = "dwindle",
 
@@ -264,18 +342,20 @@ hl.config({
     },
 })
 
--- cursor.no_break_fs_vrr (PC fixe, DP-1 240Hz uniquement) : évite
+-- cursor.no_break_fs_vrr (PC fixe uniquement) : évite
 -- que le simple mouvement de la souris force un nouveau framerate en
 -- plein écran VRR, ce qui cause des micro-spikes. "2" = auto (actif
 -- seulement en contenu "game"), donc aucun effet sur le bureau normal
 -- ni sur le laptop (pas de VRR). Purement fonctionnel, rien de visuel.
-if isDesktop() then
+if not IS_LAPTOP then
+    hl.config({ cursor = { no_break_fs_vrr = 2 } })
+end
+-- Le curseur démarre sur l'écran principal 240Hz.
+if GAME_SCREEN_PORT then
+    hl.config({ cursor = { default_monitor = GAME_SCREEN_PORT } })
+end
+if NVIDIA_MAIN then
     hl.config({
-        cursor = {
-            no_break_fs_vrr = 2,
-            -- Le curseur démarre sur l'écran principal 240Hz.
-            default_monitor = "DP-1",
-        },
         -- NVIDIA : la gestion des couleurs et l'anti-flicker causaient des
         -- retards de présentation de 100 ms à 5 s (mesuré 10/12 avec
         -- QSG_RENDER_TIMING=1). Ne pas réactiver sans re-mesurer.
@@ -287,8 +367,8 @@ if isDesktop() then
         },
     })
 else
-    -- Laptop (iGPU Intel) : nouveau scheduler de rendu, pensé pour
-    -- améliorer les FPS sur les machines peu puissantes.
+    -- Intel, AMD : nouveau scheduler de rendu, pensé pour améliorer les
+    -- FPS sur les machines peu puissantes.
     hl.config({
         render = {
             new_render_scheduling = true,
@@ -410,10 +490,9 @@ hl.window_rule({
 -- (Super+N l'amène sur l'écran actif, ou y met le focus s'il est déjà affiché).
 -- Seuls les bureaux de démarrage sont fixés :
 -- 1 sur le 240Hz (DP-1), 6 sur l'ultrawide (DP-3).
-if isDesktop() then
-    hl.workspace_rule({ workspace = "1", monitor = "DP-1", default = true })
-    hl.workspace_rule({ workspace = "6", monitor = "DP-3", default = true })
-end
+-- Sans effet quand ces écrans ne sont pas branchés.
+hl.workspace_rule({ workspace = "1", monitor = GAME_SCREEN, default = true })
+hl.workspace_rule({ workspace = "6", monitor = WIDE_SCREEN, default = true })
 
 -- See https://wiki.hypr.land/Configuring/Layouts/Dwindle-Layout/ for more
 hl.config({
@@ -452,7 +531,7 @@ hl.config({
         -- évite le flicker VRR sur le bureau NVIDIA, et les vidéos plein
         -- écran restent à fréquence fixe. 0 sur laptop (pas de VRR).
         -- Si un jeu natif Wayland n'active plus le VRR : repasser à 2.
-        vrr = isDesktop() and 3 or 0,
+        vrr = IS_LAPTOP and 0 or 3,
 
         -- Swallow : une appli graphique lancée depuis kitty remplace le
         -- terminal jusqu'à sa fermeture.
@@ -725,7 +804,7 @@ hl.window_rule({
 -- wine/proton en fullscreen exclusif) plutôt que TOUTE fenêtre
 -- XWayland (Discord, Steam UI, etc. resteraient donc non taguées).
 -- Purement fonctionnel (VRR/scheduling), aucun changement de rendu.
-if isDesktop() then
+if not IS_LAPTOP then
     hl.window_rule({
         name    = "xwayland-fullscreen-content-game",
         match   = { xwayland = true, fullscreen = true },
@@ -880,5 +959,17 @@ do
             local ok, err = pcall(dofile, path)
             if not ok then print("lumishell: " .. tostring(err)) end
         end
+    end
+end
+
+-- Réglages propres à ce PC (écrans, clavier...), hors du dépôt. Une erreur
+-- dedans est signalée sans empêcher la session de démarrer.
+do
+    local path = (os.getenv("HOME") or "") .. "/.config/hypr/local.lua"
+    local f = io.open(path, "r")
+    if f then
+        f:close()
+        local ok, err = pcall(dofile, path)
+        if not ok then print("local.lua : " .. tostring(err)) end
     end
 end

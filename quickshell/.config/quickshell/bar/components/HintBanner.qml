@@ -11,9 +11,6 @@ Rectangle {
     property string title: ""
     property string text: ""
     property string command: ""
-    // convertie sur Bazzite ; une couche rpm-ostree n'existe qu'après redémarrage
-    readonly property string shownCommand: Services.Distro.command(command)
-    readonly property bool needsReboot: shownCommand !== command && shownCommand.indexOf("rpm-ostree") >= 0
     property bool critical: false      // rouge au lieu d'orange
 
     readonly property color tone: critical ? Services.Theme.danger : Services.Theme.warning
@@ -26,7 +23,7 @@ Rectangle {
 
     Process {
         id: copyProc
-        command: ["wl-copy", root.shownCommand]
+        command: ["wl-copy", root.command]
         onExited: code => { root.copied = code === 0; if (root.copied) copiedTimer.restart(); }
     }
     Timer { id: copiedTimer; interval: 1600; onTriggered: root.copied = false }
@@ -58,8 +55,8 @@ Rectangle {
                 width: parent.width
             }
             Text {
-                visible: text.length > 0
-                text: root.text + (root.needsReboot ? (root.text.length > 0 ? " " : "") + "(puis redémarre)" : "")
+                visible: root.text.length > 0
+                text: root.text
                 color: Services.Theme.text
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
@@ -80,7 +77,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: 10
                     anchors.rightMargin: 8
-                    text: root.shownCommand
+                    text: root.command
                     color: Services.Theme.text
                     font.family: "monospace"
                     font.pixelSize: 11

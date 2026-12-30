@@ -37,9 +37,7 @@ Singleton {
         id: svcCheck
         running: true
         command: ["sh", "-c",
-            "for u in NetworkManager bluetooth; do echo \"$u=$(systemctl is-active $u 2>/dev/null)\"; done; " +
-            // Bazzite / Fedora : même interface D-Bus, fournie par tuned-ppd
-            "echo \"power-profiles-daemon=$(systemctl is-active power-profiles-daemon tuned-ppd 2>/dev/null | grep -qx active && echo active || echo inactive)\"; " +
+            "for u in NetworkManager bluetooth power-profiles-daemon; do echo \"$u=$(systemctl is-active $u 2>/dev/null)\"; done; " +
             "echo \"cliphist-watch=$(pgrep -x wl-paste >/dev/null 2>&1 && echo active || echo inactive)\"; " +
             "echo \"awww-daemon=$(pgrep -x awww-daemon >/dev/null 2>&1 && echo active || echo inactive)\""]
         stdout: StdioCollector {
@@ -398,18 +396,20 @@ Singleton {
 
     // Détection ponctuelle au démarrage : quel(s) GPU sont présents,
     // puis choix d'UN SEUL vendor à surveiller en priorité :
-    // Nvidia dGPU > AMD dGPU > iGPU (Intel ou AMD). Utilise les vendor
+    // Nvidia dGPU > AMD dGPU > iGPU (Intel ou AMD) ; sur un portable
+    // hybride, la puce intégrée d'abord (cf applyGpu). Utilise les vendor
     // ID PCI ([10de]=Nvidia, [1002]=AMD/ATI, [8086]=Intel) plutôt que
     // du matching de texte, qui peut se tromper sur des noms de
     // chipset ambigus. On vérifie aussi la présence réelle des outils
     // nécessaires (nvidia-smi, intel_gpu_top) avant de les utiliser.
     Process {
         id: detectGpu
-        command: ["sh", "-c", "lspci -nn 2>/dev/null | grep -Ei 'vga|3d|display'"]
+        command: ["sh", "-c", "lspci -nn 2>/dev/null | grep -Ei 'vga|3d|display'; grep -qsx Battery /sys/class/power_supply/BAT*/type /sys/class/power_supply/CMB*/type && echo PORTABLE"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
                 const cards = [];
+                root._laptop = /^PORTABLE$/m.test(this.text);
                 for (const line of this.text.split("\n")) {
                     let vendor = "";
                     if (/\[10de:/i.test(line)) vendor = "nvidia";
@@ -431,14 +431,18 @@ Singleton {
 
     property var _gpuCards: []
     property bool _nvidiaOk: false
+    property bool _laptop: false
 
     // Choisit le GPU surveillé : préférence utilisateur si dispo, sinon
     // priorité Nvidia > AMD > Intel. Un seul GPU est interrogé à la fois.
+    // Portable hybride : l'inverse. nvidia-smi réveille la carte dédiée à
+    // chaque lecture et l'empêche de s'éteindre, ce qui vide la batterie.
     function applyGpu() {
         const avail = root._gpuCards.filter(c => c.vendor !== "nvidia" || root._nvidiaOk);
         root.gpuAvailable = avail;
         const want = Store.gpuSelected;
         const pick = avail.find(c => c.vendor === want)
+            || (root._laptop && avail.length > 1 && avail.find(c => c.vendor !== "nvidia"))
             || avail.find(c => c.vendor === "nvidia")
             || avail.find(c => c.vendor === "amd")
             || avail.find(c => c.vendor === "intel") || null;
@@ -482,7 +486,8 @@ Singleton {
     Process {
         id: findAmdHwmon
         running: root.gpuVendor === "amd"
-        command: ["sh", "-c", "for c in /sys/class/drm/card*/device; do [ -f \"$c/gpu_busy_percent\" ] && echo \"$c\" && break; done"]
+        command: ["sh", "-c", // puce intégrée + carte dédiée : celle qui a le plus de mémoire
+            "best=; max=-1; for c in /sys/class/drm/card[0-9]*/device; do [ -f \"$c/gpu_busy_percent\" ] || continue; v=0; { read -r v < \"$c/mem_info_vram_total\"; } 2>/dev/null; [ \"${v:-0}\" -gt \"$max\" ] && { max=$v; best=$c; }; done; echo \"$best\""]
         stdout: StdioCollector {
             onStreamFinished: root.amdHwmonPath = this.text.trim()
         }
@@ -678,7 +683,8 @@ Singleton {
             `cat "${root.amdHwmonPath}/mem_info_vram_total" 2>/dev/null; echo ---; ` +
             `cat "${root.amdHwmonPath}"/hwmon/hwmon*/temp1_input 2>/dev/null; echo ---; ` +
             `cat "${root.amdHwmonPath}"/hwmon/hwmon*/freq1_input 2>/dev/null; echo ---; ` +
-            `cat "${root.amdHwmonPath}"/hwmon/hwmon*/power1_average 2>/dev/null`]
+            // power1_input : seul présent sur les cartes récentes (RDNA3 et +)
+            `cat "${root.amdHwmonPath}"/hwmon/hwmon*/power1_average 2>/dev/null || cat "${root.amdHwmonPath}"/hwmon/hwmon*/power1_input 2>/dev/null`]
         stdout: StdioCollector {
             onStreamFinished: {
                 const parts = this.text.trim().split("---").map(s => s.trim());
@@ -843,12 +849,6 @@ Singleton {
                     }
                     seen[src] = out.length;
                     out.push(d);
-                }
-                // Bazzite : « / » est une image en lecture seule (overlay, écartée), le
-                // vrai disque n'apparaît que sous /etc, /var, /sysroot…
-                if (Distro.ostree && !out.some(d => d.mount === "/")) {
-                    const sys = out.find(d => /^\/(etc|var|sysroot)(\/|$)/.test(d.mount));
-                    if (sys) sys.mount = "/";
                 }
                 out.sort((a, b) => a.mount === "/" ? -1 : b.mount === "/" ? 1 : a.mount.localeCompare(b.mount));
                 root.disks = out;

@@ -4,9 +4,6 @@
 # Codes : checkupdates 0 = MAJ, 2 = rien, 1 = échec (réseau…). Normalisé en rc_*.
 #   rc_repo : 0 ok / 1 échec    rc_aur : idem    rc_flatpak : idem
 
-# Bazzite (Fedora atomique) : pas de pacman
-[ -e /run/ostree-booted ] && exec sh "$(dirname "$0")/pkg-ostree.sh" check
-
 d=$(mktemp -d) || exit 1
 trap 'rm -rf "$d"' EXIT
 # base temporaire dans le cache : dans /tmp, un autre compte pourrait la préparer

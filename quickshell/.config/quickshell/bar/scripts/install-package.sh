@@ -4,7 +4,6 @@
 # Base déjà synchronisée mais système pas à jour (mise à jour refusée à la
 # confirmation) : un simple -S mélangerait paquets neufs et anciennes
 # bibliothèques. Le paquet est alors installé avec la mise à jour complète.
-case "$1" in brew|cask|rpm-ostree) exec sh "$(dirname "$0")/pkg-ostree.sh" install "$1" "$2" ;; esac   # Bazzite
 pkg=$2
 case "$1" in
   pacman)   set -- sudo pacman ;;

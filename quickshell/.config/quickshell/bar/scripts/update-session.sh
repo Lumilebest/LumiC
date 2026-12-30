@@ -6,7 +6,6 @@
 #   - batterie faible, disque presque plein, db.lck, CheckSpace désactivé
 #   - rappel de redémarrage si le noyau a changé
 
-ostree=0; [ -e /run/ostree-booted ] && ostree=1   # Bazzite : pas de pacman
 cmd=$1
 title=${2:-Mise à jour}
 mode=${3:-upgrade}
@@ -80,23 +79,16 @@ if [ "$mode" = upgrade ] || [ "$mode" = install ]; then
   need=2097152
   extra=$(du -sk "${XDG_CACHE_HOME:-$HOME/.cache}/lumishell/pkg" 2>/dev/null | cut -f1)
   case "$cmd" in *-Syu*|*-Su\ *|*-Su) need=$((need + ${extra:-0})) ;; esac
-  disks="/ /var"; tidy="pacman -Sc, journaux…"
-  if [ "$ostree" = 1 ]; then
-    # « / » y est toujours plein à 100 % (image en lecture seule) ; une
-    # nouvelle image s'écrit en entier à côté de l'ancienne
-    disks="/sysroot /var"; tidy="flatpak uninstall --unused, journaux…"
-    [ "$mode" = upgrade ] && need=8388608
-  fi
-  for p in $disks; do
+  for p in / /var; do
     avail=$(df -Pk "$p" 2>/dev/null | awk 'NR==2{print $4}')
     case "$avail" in ''|*[!0-9]*) continue ;; esac
     if [ "$avail" -lt "$need" ]; then
       echo "⚠ Moins de $((need / 1024)) Mo libres sur $p ($((avail / 1024)) Mo)."
-      ask "Continuer quand même ?" || abort "Annulé — libère de la place ($tidy)."
+      ask "Continuer quand même ?" || abort "Annulé — libère de la place (pacman -Sc, journaux…)."
     fi
   done
 
-  [ "$ostree" = 1 ] || grep -qE '^[[:space:]]*CheckSpace' /etc/pacman.conf 2>/dev/null \
+  grep -qE '^[[:space:]]*CheckSpace' /etc/pacman.conf 2>/dev/null \
     || echo "⚠ CheckSpace est désactivé dans /etc/pacman.conf : pacman ne vérifie pas l'espace disque."
 fi
 
@@ -143,12 +135,8 @@ if [ "$rc" -eq 0 ]; then
 else
   echo "✖ Terminé avec une erreur (code $rc) — lis les messages ci-dessus AVANT de redémarrer."
 fi
-if [ "$ostree" = 0 ] && [ "$mode" = upgrade ] && [ ! -d "/usr/lib/modules/$(uname -r)" ]; then
+if [ "$mode" = upgrade ] && [ ! -d "/usr/lib/modules/$(uname -r)" ]; then
   echo "⚠ Le noyau a été mis à jour : redémarre dès que possible (modules du noyau actuel supprimés)."
-fi
-if [ "$ostree" = 1 ] && [ "$mode" != light ] \
-   && [ "$(rpm-ostree status --json 2>/dev/null | jq -r '.deployments[0].booted')" = false ]; then
-  echo "⚠ Système modifié : redémarre pour l'utiliser. L'ancienne version reste au menu de démarrage."
 fi
 pause
 exit "$rc"

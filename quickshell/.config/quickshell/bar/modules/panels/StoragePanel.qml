@@ -36,15 +36,13 @@ Item {
             visible: root.currentDisk !== null && root.diskLoad >= 0.95
             critical: true
             title: "Disque presque plein (" + root.pct(root.diskLoad) + ")"
-            text: Services.Distro.ostree ? "Libère de la place : applications Flatpak inutilisées, anciennes images du système et journaux systemd :"
-                                         : "Libère de la place : vide le cache de pacman (paccache vient de pacman-contrib) et réduis les journaux systemd :"
-            command: Services.Distro.ostree ? "flatpak uninstall --unused; rpm-ostree cleanup -bm; sudo journalctl --vacuum-size=200M"
-                                            : "sudo paccache -rk1 && sudo journalctl --vacuum-size=200M"
+            text: "Libère de la place : vide le cache de pacman (paccache vient de pacman-contrib) et réduis les journaux systemd :"
+            command: "sudo paccache -rk1 && sudo journalctl --vacuum-size=200M"
         }
         Components.HintBanner {
             visible: root.currentDisk !== null && root.diskLoad >= 0.9 && root.diskLoad < 0.95
             title: "Disque bientôt plein (" + root.pct(root.diskLoad) + ")"
-            text: "Pense à faire du ménage avant qu'il ne soit saturé (" + (Services.Distro.ostree ? "Flatpak inutilisés" : "cache pacman") + ", journaux, anciens fichiers)."
+            text: "Pense à faire du ménage avant qu'il ne soit saturé (cache pacman, journaux, anciens fichiers)."
         }
         Components.HintBanner {
             visible: root.currentDisk === null && (Services.SystemStats.lacks("df") || Services.SystemStats.warmedUp)

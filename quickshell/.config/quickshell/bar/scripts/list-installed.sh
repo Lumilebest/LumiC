@@ -6,13 +6,8 @@
 #   installation = "" (pacman) | system | user (flatpak)
 
 export LC_ALL=C
-ostree=0; [ -e /run/ostree-booted ] && ostree=1   # Bazzite : pas de pacman
 tmp=$(mktemp -d) || exit 1
 trap 'rm -rf "$tmp"' EXIT
-
-if [ "$ostree" = 1 ]; then
-  sh "$(dirname "$0")/pkg-ostree.sh" list
-else
 
 # lectures en parallèle : l'attente est celle de la plus lente
 pacman -Qqm >"$tmp/foreign" 2>/dev/null &
@@ -44,8 +39,6 @@ awk -F '\t' -v OFS='\t' '
     gsub(/\t/, " ", $6)
     print (($1 in f) ? "aur" : "repo"), $1, $2, $3 + 0, $4 + 0, (($1 in e) ? 1 : 0), req, "", $6 }' \
   "$tmp/foreign" "$tmp/explicit" "$tmp/all"
-
-fi
 
 if command -v flatpak >/dev/null 2>&1; then
   # taille lisible ("1.4 MB") convertie en octets ; une app est toujours "explicite"

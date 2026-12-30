@@ -1,6 +1,6 @@
 #!/bin/sh
 # Recherche de paquets pour le module Mises à jour (services/PkgSearch.qml).
-#   usage : search-packages.sh <pacman|paru|yay|flatpak|brew|rpm-ostree> <recherche…>
+#   usage : search-packages.sh <pacman|paru|yay|flatpak> <recherche…>
 # Sortie : une ligne par paquet, séparée par des tabulations :
 #   source  nom  version  installé(0/1)  dépôt  description  popularité  périmé(0/1)
 #   source = repo | aur | flatpak
@@ -76,7 +76,6 @@ case "$inst" in
   pacman)   search_repo ;;
   paru|yay) search_repo; search_aur ;;
   flatpak)  search_flatpak ;;
-  brew|rpm-ostree) sh "$(dirname "$0")/pkg-ostree.sh" search "$inst" "$q" ;;   # Bazzite
   *) echo "installeur inconnu : $inst" >&2; exit 2 ;;
 esac
 exit 0

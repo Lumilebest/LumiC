@@ -75,8 +75,16 @@ Singleton {
     // cliquée avant que le fond ne soit réellement changé.
     property string applyingPath: ""
     property string lastAppliedPath: ""
+    // demandes reçues pendant qu'awww travaille, une par écran ("" = tous) :
+    // relancer un Process déjà en cours est sans effet, elles seraient perdues
+    property var _queued: []
 
     function setWallpaper(path, screenName) {
+        if (setProc.running) {
+            const s = screenName || "";
+            root._queued = (s ? root._queued.filter(q => q.screen !== s) : []).concat([{ path: path, screen: s }]);
+            return;
+        }
         root.applyingPath = path;
         const args = ["img", path];
         if (screenName) args.push("-o", screenName);
@@ -137,13 +145,20 @@ Singleton {
     }
     Process { id: openFolderProc; command: [] }
 
+    function _applyNext() {
+        if (root._queued.length === 0 || setProc.running) return;
+        const next = root._queued[0];
+        root._queued = root._queued.slice(1);
+        clearApplyingTimer.stop();
+        root.setWallpaper(next.path, next.screen);
+    }
     Process {
         id: setProc
         command: []
         onExited: (code) => {
             // awww a échoué (daemon absent, image illisible) : rien n'a changé,
             // pas d'extraction de palette sur un fond qui n'est pas affiché
-            if (code !== 0) { root.applyingPath = ""; return; }
+            if (code !== 0) { root.applyingPath = ""; Qt.callLater(root._applyNext); return; }
             root.lastAppliedPath = root.applyingPath;
             // Déclenche l'extraction de palette (thème dynamique) sur
             // le fond réellement appliqué — après awww, pas avant, pour
@@ -154,7 +169,8 @@ Singleton {
             // activé — permet de garder la dernière extraction prête
             // dès que l'utilisateur réactive le mode dynamique).
             DynamicTheme.extractFrom(root.lastAppliedPath);
-            clearApplyingTimer.start();
+            clearApplyingTimer.restart();
+            Qt.callLater(root._applyNext);
         }
     }
 
