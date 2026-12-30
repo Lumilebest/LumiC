@@ -72,7 +72,11 @@ restart)
     for _ in $(seq "${LUMI_WAIT:-60}"); do
       sleep 1
       [ -e "/proc/$pid" ] || return 1
-      timeout 3 "${argv[@]}" ipc show 2>/dev/null | grep -q '^target updates' && return 0
+      # partiel / secours : la barre tourne, mais avec un morceau cassé (voir shell.qml)
+      case "$(timeout 3 "${argv[@]}" ipc call shell state 2>/dev/null)" in
+        ok) return 0 ;;
+        partiel|secours|panne) return 1 ;;
+      esac
     done
     return 1
   }

@@ -5,8 +5,9 @@ Components.Island {
     implicitWidth: row.implicitWidth + 16
 
     // un seul bouton : l'horloge, qui accueille aussi la lecture en cours
-    ClockModule {
+    Components.ModuleRow {
         id: row
+        modules: ["ClockModule"]
         anchors.centerIn: parent
     }
 }

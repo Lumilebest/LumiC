@@ -59,6 +59,7 @@ Singleton {
     readonly property bool qtMismatch: packages.some(p => p.name === "qt6-base") && !packages.some(p => /^quickshell/.test(p.name))
     property bool lastOpFailed: false     // dernière opération annulée ou en erreur
     property string lastOpTitle: ""
+    property string lastOpWhy: ""         // cause de l'échec si reconnue (update-why.py)
     property bool hasPacdiff: false
     property bool repoError: false        // checkupdates a échoué (réseau, miroir…)
     property string brokenRepos: ""       // dépôts sans miroir : config pacman cassée, pas une panne réseau
@@ -432,7 +433,7 @@ Singleton {
         if (kind === "repo") return pac;
         if (kind === "aur") return root.helper.length > 0 ? root.helper + " -Sua" : pac;
         if (kind === "flatpak") return flat;
-        return root.hasFlatpak ? full + " && " + flat : full;
+        return root.hasFlatpak ? "sh " + root._q(Quickshell.shellDir + "/scripts/update-all.sh") + " " + full : full;
     }
 
     function _labelFor(kind) {
@@ -477,13 +478,14 @@ Singleton {
     function removeOrphans() { _begin("Paquets orphelins", "sh " + root._q(Quickshell.shellDir + "/scripts/remove-orphans.sh"), "install"); }
 
     // rc : code de sortie, ou -1 si inconnu (terminal jamais démarré, fermé…)
-    function _finish(rc) {
+    function _finish(rc, why) {
+        root.lastOpWhy = why ?? "";
         watchTimer.stop();
         root.lastOpTitle = root.opTitle || "Opération";
         root.lastOpFailed = rc > 0;
         if (rc > 0)
             Quickshell.execDetached(["notify-send", "-a", "Mises à jour", "-i", "dialog-warning",
-                root.lastOpTitle + " : non terminée", "Annulée ou en erreur : le détail est dans le terminal."]);
+                root.lastOpTitle + " : non terminée", root.lastOpWhy !== "" ? root.lastOpWhy : "Annulée ou en erreur : le détail est dans le terminal."]);
         else if (rc === 0 && root.opMode === "upgrade")
             Quickshell.execDetached(["notify-send", "-a", "Mises à jour", "-i", "software-update-available",
                 root.lastOpTitle + " : terminée", root.installDone > 0 ? root.installDone + " paquet(s) installé(s)" : "Le détail est dans le terminal."]);
@@ -534,7 +536,7 @@ Singleton {
                 if (busy) { root._seenBusy = true; return; }
                 // résultat écrit depuis le lancement : fini, même si le terminal reste ouvert
                 if (o.rc !== undefined && parseFloat(o.end) * 1000 >= root._startedAt - 1000) {
-                    root._finish(parseInt(o.rc));
+                    root._finish(parseInt(o.rc), o.why);
                     return;
                 }
                 // libre : fini si on l'a vu occupé, ou si le terminal n'a jamais démarré (délai 30 s)

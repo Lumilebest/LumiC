@@ -31,7 +31,7 @@ Components.Pill {
         : level <= 1 ? Services.Theme.warning
         : root.iconColor
 
-    Component { id: wifiPanelComponent; WifiPanel {} }
+    readonly property Component wifiPanelComponent: Services.Parts.panel("WifiPanel")
 
     // Barre : icône seule (signal). Réseau, débit et IP sont dans l'info-bulle.
     tip: ({

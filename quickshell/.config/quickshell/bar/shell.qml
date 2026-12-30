@@ -1,272 +1,97 @@
 //@ pragma UseQApplication
 import QtQuick
 import Quickshell
-import Quickshell.Wayland
 import Quickshell.Io
-import qs.services as Services
-import qs.modules.bar as Bar
-import qs.modules.osd as Osd
-import qs.modules.lock as LockScreen
-import qs.modules.launcher as Launcher
-import qs.components as Components
-// Point d'entrée. La barre suit Services.Store.barScreenName (choisi via
-// le module Settings dans l'îlot droit) ; "" = premier écran de la liste.
-
+import qs.main   // jamais utilisé directement : fait surveiller les fichiers du shell par Quickshell
+// Point d'entrée, volontairement minuscule : il ne dépend d'aucun autre fichier.
+// Le shell est dans main/Main.qml. En QML, une erreur dans un seul service
+// empêche tout le reste de charger ; dans ce cas on charge la copie de la
+// dernière version qui marchait (scripts/save-good.sh) : rien ne disparaît.
+// Les modules, menus et fenêtres sont isolés un par un, eux (services/Parts.qml).
+//   qs -p ~/.config/quickshell/bar ipc call shell state   -> ok | partiel | secours | panne
+// partiel : un module, menu ou fenêtre est cassé, le reste tourne (services/Parts.qml)
 ShellRoot {
     id: root
 
+    readonly property string goodDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/lumishell/shell-ok"
+    property string state: "ok"
+    property string error: ""        // « services/Audio.qml, ligne 12 : … »
+
+    function _short(text) {
+        // première vraie erreur : les « Type X unavailable » n'en sont que les conséquences
+        for (const l of text.split("\n")) {
+            const m = l.match(/(?:qs:@\/qs\/|\/shell-ok\/)(\S+?\.qml):(\d+)(?::\d+)?: (.+)/);
+            if (m && !/^Type \S+ unavailable/.test(m[3])) return m[1] + ", ligne " + m[2] + " : " + m[3];
+        }
+        return text.trim().split("\n")[0];
+    }
+    function _load(url) {
+        const c = Qt.createComponent(url);
+        if (c.status === Component.Ready) return c;
+        const e = c.errorString();
+        console.error("LumiShell ne charge pas :", e);
+        if (root.error === "") root.error = root._short(e);
+        return null;
+    }
+    function _rescue() {
+        root.state = "secours";
+        main.component = root._load("file://" + root.goodDir + "/main/Main.qml") ?? panic;
+        if (main.component === panic) root.state = "panne";
+        else tell.start();
+    }
+
+    LazyLoader { id: main }
     Component.onCompleted: {
-        // Force l'instanciation du singleton dès le démarrage : sinon
-        // QML ne le crée qu'à la première utilisation (ouverture du
-        // popup luminosité), donc son Component.onCompleted et sa
-        // détection de binaire n'arrivaient jamais tout seuls au boot.
-        Services.NightLight.available;
-        Services.LockConfig.widgets; // charge config/lock.json avant le premier verrouillage
-        Services.Brightness.level; // instancie le service (IPC + polling) dès le boot
-        Services.DynamicTheme.outputPath; // instancie tôt : crée ~/.config/lumishell si absent
-        Services.SddmSync.inputs; // écran de connexion assorti (sans effet si le thème SDDM n'est pas installé)
-        Services.Idle.enabled; // instancie tôt : rétablit "veille coupée" dès le boot
-        Services.ShellUpdate.available; // surveille le dépôt du shell dès le boot
-        Services.Sounds.warmUp(); // init audio Qt différée (sinon le 1er son fige la barre ~1 s)
-        Services.BatteryRules.rules; // les règles batterie doivent tourner même si le menu Énergie n'est jamais ouvert
-        Services.WallpaperX.folderContents; // instancie tôt : diaporama actif, fond courant (awww query) et miniatures prêts dès le boot
+        const live = root._load(Qt.resolvedUrl("main/Main.qml"));
+        if (live) main.component = live; else root._rescue();
+        main.active = true;
     }
 
-    readonly property var targetScreen: {
-        const wanted = Services.Store.barScreenName;
-        if (!wanted) return Quickshell.screens[0] ?? null;
-        return Quickshell.screens.find(s => s.name === wanted) ?? Quickshell.screens[0] ?? null;
-    }
-
-    // Les fenêtres sont recréées (pas déplacées) quand l'écran cible
-    // change : modifier `screen` sur une PanelWindow déjà mappée fait
-    // crasher Quickshell (QWindow::setScreen). Variants détruit l'ancienne
-    // instance et en crée une neuve sur le bon écran. On attend aussi que
-    // Store soit chargé pour ne pas naître d'abord sur screens[0].
-    Variants {
-        model: Services.Store.ready && root.targetScreen ? [root.targetScreen] : []
-
-        Scope {
-            id: win
-            required property var modelData
-
-            // --- Barre : surface de 48 px seulement ---
-            // Avant, la fenêtre de la barre couvrait TOUT l'écran (le popup
-            // vivait dedans) : chaque changement (horloge, CPU, titre qui
-            // défile…) faisait redessiner une surface 3440x1440 par Qt, puis
-            // re-composer + re-flouter cette surface par Hyprland. Maintenant
-            // la barre ne fait que sa hauteur utile ; le popup et l'info-bulle
-            // vivent dans `popupWin` (plus bas), mappée UNIQUEMENT quand elle
-            // affiche quelque chose. Les animations du popup restent internes
-            // à une seule surface : glissement/redimensionnement intacts.
-            PanelWindow {
-                id: bar
-                screen: win.modelData
-                WlrLayershell.namespace: "lumishell-bar"
-                WlrLayershell.layer: WlrLayer.Top
-
-                anchors { top: !Services.Theme.barBottom; bottom: Services.Theme.barBottom; left: true; right: true }
-                implicitHeight: 48
-                color: "transparent"
-                exclusiveZone: 46
-
-                // zone cliquable = les îlots ; le vide entre eux laisse
-                // passer les clics vers le bureau
-                mask: Region {
-                    item: leftIsland
-                    Region { item: centerIsland }
-                    Region { item: rightIsland }
-                }
-
-                Item {
-                    anchors.fill: parent
-
-                    // La matière : les îlots se raccordent en douceur au bord de
-                    // l'écran. Ceux des côtés débordent pour se fondre dans le coin.
-                    Components.BarGoo {
-                        id: barGoo
-                        anchors.fill: parent
-                        function blob(l, r) { return Qt.vector4d((l + r) / 2, 12, (r - l) / 2, 32); }
-                        Binding { target: Services.PopupManager; property: "islandL"; value: barGoo.blob(-40, leftIsland.x + leftIsland.width) }
-                        Binding { target: Services.PopupManager; property: "islandC"; value: barGoo.blob(centerIsland.x, centerIsland.x + centerIsland.width) }
-                        Binding { target: Services.PopupManager; property: "islandR"; value: barGoo.blob(rightIsland.x, barGoo.width + 40) }
-                    }
-
-                    Bar.LeftIsland {
-                        id: leftIsland
-                        anchors.left: parent.left
-                        anchors.leftMargin: 6
-                        y: Services.Theme.barBottom ? parent.height - height + 1 : -1   // centré dans la matière visible (44 px)
-                    }
-                    Bar.CenterIsland {
-                        id: centerIsland
-                        // centré, mais repoussé si un îlot latéral s'élargit
-                        // (SSID long, débit, icônes…) : jamais de chevauchement
-                        x: {
-                            const ideal = (parent.width - width) / 2;
-                            const minX = leftIsland.x + leftIsland.width + 8;
-                            const maxX = rightIsland.x - width - 8;
-                            return maxX < minX ? ideal : Math.max(minX, Math.min(maxX, ideal));
-                        }
-                        y: Services.Theme.barBottom ? parent.height - height + 1 : -1   // centré dans la matière visible (44 px)
-                    }
-                    Bar.RightIsland {
-                        id: rightIsland
-                        anchors.right: parent.right
-                        anchors.rightMargin: 6
-                        y: Services.Theme.barBottom ? parent.height - height + 1 : -1   // centré dans la matière visible (44 px)
-                    }
-                }
-            }
-
-            // --- Popup partagé + info-bulle : surface plein écran, mappée
-            // seulement pendant l'affichage (et le fondu de sortie). Elle
-            // ignore la zone exclusive de la barre pour partager le même
-            // repère : seul un décalage vertical (barre en bas) sépare les
-            // coordonnées des tuiles de celles du popup.
-            PanelWindow {
-                id: popupWin
-                screen: win.modelData
-                WlrLayershell.namespace: "lumishell-popup"
-                WlrLayershell.layer: WlrLayer.Top
-                // champs de saisie des menus (mot de passe Wi-Fi, règles
-                // batterie…) : focus clavier au clic, jamais volé sinon
-                WlrLayershell.keyboardFocus: Services.PopupManager.visible ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
-                exclusionMode: ExclusionMode.Ignore
-                anchors { top: true; bottom: true; left: true; right: true }
-                color: "transparent"
-                // Mappée UNIQUEMENT pour un menu (ouvert ou en fondu de sortie,
-                // piloté par des Timer, jamais par une animation). Avant,
-                // l'info-bulle vivait ici aussi et gardait la surface mappée via
-                // `tooltip.visible` (= opacity > 0) : si l'animation de fondu
-                // calait (surface non redessinée, autre écran au premier plan…),
-                // la surface plein écran restait mappée sans rien afficher, avec
-                // le mask du DERNIER menu (Quickshell ne propage pas toujours le
-                // passage à une Region vide) -> zone invisible qui mangeait les
-                // clics à l'endroit du menu fermé.
-                visible: Services.PopupManager.visible || sharedPopup.closing
-
-                mask: Region { item: sharedPopup }
-
-                // repère de la barre -> repère de cette surface
-                readonly property real barOffsetY: Services.Theme.barBottom ? (win.modelData?.height ?? 0) - bar.height : 0
-
-                // Échap ferme le menu (un champ de recherche rempli se vide d'abord)
-                Shortcut {
-                    sequences: ["Escape"]
-                    enabled: Services.PopupManager.visible
-                    onActivated: Services.PopupManager.close()
-                }
-
-                Item {
-                    anchors.fill: parent
-                    Components.SharedPopup {
-                        id: sharedPopup
-                        barOffsetY: popupWin.barOffsetY
-                        grabWindows: [bar, popupWin]
-                    }
-                }
-            }
-
-            // --- Info-bulle : surface à part, qui ne capte AUCUN clic ---
-            // (mask vide dès la création, jamais basculé : c'est le cas que
-            // Quickshell applique de façon fiable, cf. SliderOsd). Démappée
-            // par un Timer après le fondu, sans dépendre de l'animation.
-            PanelWindow {
-                id: tipWin
-                screen: win.modelData
-                WlrLayershell.namespace: "lumishell-tooltip"
-                WlrLayershell.layer: WlrLayer.Top
-                WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
-                exclusionMode: ExclusionMode.Ignore
-                anchors { top: true; bottom: true; left: true; right: true }
-                color: "transparent"
-                mask: Region {}
-                // État impératif, PAS `tooltip.shown || tipHold.running` : avec
-                // cette liaison, au masquage elle voyait un instant false||false
-                // (le Timer n'était relancé qu'après) -> surface plein écran
-                // détruite puis recréée à CHAQUE fin de survol (mesuré 10/12).
-                property bool _mapped: false
-                visible: _mapped
-
-                Timer { id: tipHold; interval: 200; onTriggered: tipWin._mapped = tooltip.shown }
-                Connections {
-                    target: tooltip
-                    function onShownChanged() {
-                        if (tooltip.shown) { tipHold.stop(); tipWin._mapped = true; }
-                        else tipHold.restart();
-                    }
-                }
-
-                Components.BarTooltip {
-                    id: tooltip
-                    barOffsetY: popupWin.barOffsetY
-                }
-            }
-
-            Osd.ToastWindow { screen: win.modelData }
-            Osd.SliderOsd { screen: win.modelData }
+    // chargé mais impossible à créer (LazyLoader crée l'objet après ce fichier)
+    Timer {
+        interval: 5000; running: root.state === "ok"
+        onTriggered: {
+            if (main.item) return;
+            root.error = "main/Main.qml ne démarre pas";
+            main.active = false;
+            root._rescue();
+            main.active = true;
         }
     }
 
+    // stable depuis 20 s : cette version devient la copie de secours
+    Timer {
+        interval: 20000; running: root.state === "ok"
+        onTriggered: if (main.item?.healthy) Quickshell.execDetached(["bash", Quickshell.shellDir + "/scripts/save-good.sh", Quickshell.shellDir, root.goodDir])
+    }
+    // délai : les notifications sont affichées par le shell lui-même
+    Timer {
+        id: tell
+        interval: 4000
+        onTriggered: Quickshell.execDetached(["notify-send", "-a", "LumiShell", "-u", "critical", "Version de secours du shell",
+            "Une erreur empêche la version actuelle de charger. La dernière qui marchait est utilisée.\n" + root.error])
+    }
+
     IpcHandler {
-        target: "popup"
-        function state(): string {
-            const m = Services.PopupManager;
-            return "visible=" + m.visible + " closing=" + m.closing + " anchor=" + m.activeAnchor;
+        target: "shell"
+        function state(): string { return root.state === "ok" && main.item?.healthy === false ? "partiel" : root.state; }
+        function error(): string { return root.error || (main.item?.brokenText ?? ""); }
+    }
+
+    // ni version actuelle, ni copie : au moins dire pourquoi
+    Component {
+        id: panic
+        PanelWindow {
+            anchors { top: true; left: true; right: true }
+            implicitHeight: 32
+            color: "#2a1a1e"
+            Text {
+                anchors.centerIn: parent
+                width: Math.min(implicitWidth, parent.width - 24); elide: Text.ElideRight
+                textFormat: Text.PlainText
+                text: "LumiShell ne charge pas : " + root.error
+                color: "#ff8e8e"; font.pixelSize: 13
+            }
         }
-        function close(): void { Services.PopupManager.close(); }
     }
-
-    IpcHandler {
-        target: "media"
-        function playPause(): void { Services.MediaX.playPause(); }
-        function next(): void { Services.MediaX.next(); }
-        function previous(): void { Services.MediaX.previous(); }
-    }
-
-    // Cycle du profil énergie via l'API native PowerProfiles (Super+P) :
-    // évite de lancer powerprofilesctl (Python, ~100-200 ms par appel).
-    // Ordre : performance -> équilibré -> éco -> performance ; sans profil
-    // performance (machine non compatible) : équilibré <-> éco.
-    // Retourne le nouveau profil (affiché par le bind via notify-send).
-    IpcHandler {
-        target: "power"
-        function cycle(): string {
-            const cur = Services.BatteryX.activeProfile;
-            let next;
-            if (cur === "performance") next = "balanced";
-            else if (cur === "balanced") next = "power-saver";
-            else next = Services.BatteryX.hasPerformanceProfile ? "performance" : "balanced";
-            Services.BatteryX.setProfile(next);
-            return next;
-        }
-    }
-
-    // Veille automatique (hypridle) on/off. Retourne l'état obtenu.
-    //   qs -p ~/.config/quickshell/bar ipc call idle toggle
-    IpcHandler {
-        target: "idle"
-        function toggle(): string { Services.Idle.toggle(); return Services.Idle.enabled ? "on" : "off"; }
-        function enable(): void { Services.Idle.setEnabled(true); }
-        function disable(): void { Services.Idle.setEnabled(false); }
-        function isEnabled(): bool { return Services.Idle.enabled; }
-    }
-
-    // Mises à jour :
-    //   qs -p ~/.config/quickshell/bar ipc call updates open    (ouvre le menu)
-    //   qs -p ~/.config/quickshell/bar ipc call updates check   (vérifie maintenant)
-    IpcHandler {
-        target: "updates"
-        function open(): void { Services.UpdatesX.openRequested(); }
-        function check(): void { Services.UpdatesX.refresh(); }
-        function count(): int { return Services.UpdatesX.count; }
-        function shell(): string { Services.ShellUpdate.refresh(); return Services.ShellUpdate.status; }
-    }
-
-    LockScreen.Lock {}
-    Launcher.Launcher {}
-    Launcher.ClipboardLauncher {}
-    Launcher.CommandSheet {}
-
 }

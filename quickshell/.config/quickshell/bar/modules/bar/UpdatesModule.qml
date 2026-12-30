@@ -380,7 +380,7 @@ Components.Pill {
                     Repeater {
                         model: [
                             { show: panel.upd.rebootNeeded, icon: "󰜉", text: updTab.rebootAsk ? "Clique encore pour redémarrer maintenant" : "Redémarre pour utiliser le nouveau noyau", c: Services.Theme.danger, act: "reboot" },
-                            { show: panel.upd.lastOpFailed, icon: "󰀦", text: panel.upd.lastOpTitle + " : annulée ou en erreur", c: Services.Theme.warning, act: "dismiss" },
+                            { show: panel.upd.lastOpFailed, icon: "󰀦", text: panel.upd.lastOpWhy !== "" ? panel.upd.lastOpWhy : panel.upd.lastOpTitle + " : annulée ou en erreur", c: Services.Theme.warning, act: "dismiss" },
                             { show: panel.upd.qtMismatch, icon: "󰀦", text: "Qt change sans quickshell : la barre peut planter", c: Services.Theme.warning, act: "" },
                             { show: panel.upd.repoError, icon: "󰀦", text: panel.upd.brokenRepos !== "" ? "Aucun miroir pour : " + panel.upd.brokenRepos : panel.upd.repoErrorText, c: Services.Theme.warning, act: "refresh" },
                             { show: panel.upd.aurError, icon: "󰀦", text: "AUR injoignable ou trop lent — réessayer", c: Services.Theme.warning, act: "refresh" },

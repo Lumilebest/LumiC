@@ -94,10 +94,10 @@ Components.Pill {
                 onLoaded: if (item) item.width = Qt.binding(() => width)
             }
 
-            Component { id: cpuC; CpuPanel {} }
-            Component { id: gpuC; GpuPanel {} }
-            Component { id: ramC; RamPanel {} }
-            Component { id: diskC; StoragePanel {} }
+            readonly property Component cpuC: Services.Parts.panel("CpuPanel")
+            readonly property Component gpuC: Services.Parts.panel("GpuPanel")
+            readonly property Component ramC: Services.Parts.panel("RamPanel")
+            readonly property Component diskC: Services.Parts.panel("StoragePanel")
         }
     }
 

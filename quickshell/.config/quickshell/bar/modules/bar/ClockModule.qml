@@ -39,7 +39,7 @@ Components.Pill {
     SystemClock { id: clock; precision: SystemClock.Minutes }
     readonly property date now: clock.date
 
-    Component { id: centerPanelComponent; CenterPanel {} }
+    readonly property Component centerPanelComponent: Services.Parts.panel("CenterPanel")
 
     readonly property var fr: Qt.locale("fr_FR")
     function weekNumber(d) {

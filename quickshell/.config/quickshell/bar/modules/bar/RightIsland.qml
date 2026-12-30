@@ -11,42 +11,31 @@ Components.Island {
         spacing: 8
 
         // --- Micro / écran en cours d'utilisation (invisible sinon) ---
-        Row {
-            spacing: 2
+        Components.ModuleRow {
             anchors.verticalCenter: parent.verticalCenter
-            PrivacyModule {}
-            GameModule {}
+            modules: ["PrivacyModule", "GameModule"]
         }
 
         // --- Groupe connectivité ---
-        Row {
-            spacing: 2
+        Components.ModuleRow {
             anchors.verticalCenter: parent.verticalCenter
-            KeyboardModule {}
-            WifiModule {}
-            BluetoothModule {}
+            modules: ["KeyboardModule", "WifiModule", "BluetoothModule"]
         }
 
         Components.Separator {}
 
         // --- Groupe média / énergie ---
-        Row {
-            spacing: 2
+        Components.ModuleRow {
             anchors.verticalCenter: parent.verticalCenter
-            BrightnessModule {}
-            SoundModule {}
-            BatteryModule {}
+            modules: ["BrightnessModule", "SoundModule", "BatteryModule"]
         }
 
         Components.Separator {}
 
         // --- Groupe actions / système ---
-        Row {
-            spacing: 2
+        Components.ModuleRow {
             anchors.verticalCenter: parent.verticalCenter
-            SettingsModule {}
-            ClipboardModule {}
-            PowerModule {}
+            modules: ["SettingsModule", "ClipboardModule", "PowerModule"]
         }
     }
 }

@@ -17,7 +17,7 @@ Components.Pill {
     // (même pattern que BrightnessModule, pour une barre cohérente)
     onWheelStep: (dir) => Services.Audio.setVolume(Services.Audio.volume + dir * 0.05)
 
-    Component { id: soundPanelComponent; SoundPanel {} }
+    readonly property Component soundPanelComponent: Services.Parts.panel("SoundPanel")
 
     tip: ({
         title: Services.Audio.sink?.description || Services.Audio.sink?.nickname || "Sortie audio",

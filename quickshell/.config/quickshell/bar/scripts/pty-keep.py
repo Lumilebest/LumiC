@@ -10,6 +10,7 @@ touches (Ctrl+C, mot de passe sudo…) et affichage passent tels quels.
 Fenêtre fermée : tant que db.lck existe, le relais tient le terminal et répond
 « fin de saisie » aux questions (= non) ; ensuite il le ferme normalement.
 Code de sortie : celui de la commande (128 + n si tuée par le signal n).
+LUMI_LOG : fichier où copier l'affichage (la fin seulement, jamais la saisie).
 LUMI_DB_LCK : chemin remplaçable pour les tests.
 """
 import fcntl
@@ -23,6 +24,32 @@ import time
 import tty
 
 LOCK = os.environ.get("LUMI_DB_LCK", "/var/lib/pacman/db.lck")
+
+
+
+class Log:
+    """Copie de l'affichage, pour expliquer un échec (update-why.py)."""
+    def __init__(self, path):
+        self.fd = None
+        try:
+            if path:
+                self.fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        except OSError:
+            pass
+
+    def add(self, data):
+        if self.fd is None:
+            return
+        try:
+            os.write(self.fd, data)
+            end = os.lseek(self.fd, 0, os.SEEK_CUR)
+            if end > 4 << 20:        # barres de progression : garde la fin
+                tail = os.pread(self.fd, 256 << 10, end - (256 << 10))
+                os.ftruncate(self.fd, 0)
+                os.lseek(self.fd, 0, os.SEEK_SET)
+                os.write(self.fd, tail)
+        except OSError:
+            self.fd = None
 
 
 def write_all(fd, data):
@@ -39,6 +66,7 @@ def main(cmd):
         return fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
 
     winsize = size()
+    log = Log(os.environ.get("LUMI_LOG"))
     pid, fd = pty.fork()
     if pid == 0:
         # réglages modifiés par Python, à rendre à la commande
@@ -78,6 +106,7 @@ def main(cmd):
                     data = b""
                 if not data:      # plus personne sur le pseudo-terminal
                     break
+                log.add(data)
                 if alive:
                     try:
                         write_all(1, data)

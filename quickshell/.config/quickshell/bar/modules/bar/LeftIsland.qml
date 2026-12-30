@@ -16,22 +16,25 @@ Components.Island {
         spacing: 8
 
         // --- Identité + bureau ---
-        WorkspaceModule {}
+        Components.ModuleRow {
+            anchors.verticalCenter: parent.verticalCenter
+            modules: ["WorkspaceModule"]
+        }
 
         Components.Separator {}
 
         // --- Système (CPU / GPU / RAM / disque regroupés, détails dans le menu) ---
-        SystemModule {}
+        Components.ModuleRow {
+            anchors.verticalCenter: parent.verticalCenter
+            modules: ["SystemModule"]
+        }
 
         Components.Separator {}
 
         // --- Groupe système ---
-        Row {
-            spacing: 2
+        Components.ModuleRow {
             anchors.verticalCenter: parent.verticalCenter
-            SystemdModule {}
-            UpdatesModule {}
-            TrayModule {}
+            modules: ["SystemdModule", "UpdatesModule", "TrayModule"]
         }
     }
 }

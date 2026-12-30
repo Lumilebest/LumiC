@@ -132,7 +132,8 @@ accès rapide à la souris sans quitter le contexte de la barre.
 
 ```
 bar/
-├── shell.qml              # point d'entrée, lie la barre à l'écran choisi
+├── shell.qml              # point d'entrée minimal : charge main/Main.qml, ou la copie de secours
+├── main/Main.qml          # le shell : lie la barre à l'écran choisi, crée les fenêtres
 ├── services/               # singletons: état système, un seul FileView/timer par source
 │   ├── AppLauncher.qml       # index des apps (DesktopEntries), recherche, calculatrice, historique d'usage borné
 │   ├── Theme.qml             # source de vérité du thème — statique OU dynamique (voir section Thème dynamique)
@@ -396,6 +397,9 @@ mise à jour ne puisse pas être interrompue ou doublée :
   sur la tuile = vérifier maintenant).
 - **Fin d'opération** : `update-session.sh` écrit le résultat dans `$XDG_RUNTIME_DIR/lumishell-update.result` et rend le
   verrou avant d'attendre Entrée ; la barre notifie « terminée » ou « non terminée ».
+- **Cause d'un échec** (`scripts/update-why.py`) : reconnue dans la sortie du terminal (fichiers déjà présents, compilation,
+  signature, téléchargement…) et affichée dans le menu. La copie de cette sortie est effacée à la fermeture du terminal.
+- **Mise à jour complète** (`scripts/update-all.sh`) : Flatpak est mis à jour même si les dépôts ou l'AUR échouent.
 - **Fusion des `.pacnew`** (`scripts/merge-pacnew.sh`) : copie tes versions dans `/var/lib/lumishell/pacnew/<date>`, puis
   fusion automatique à trois versions (`diff3`, original repris des anciens paquets en cache) avec aperçu et confirmation.
   `pacdiff` ne sert que pour le reste : conflits, original absent du cache, fichiers sensibles (comptes, PAM, fstab). Remet la config de pacman si un dépôt a disparu ou n'a plus de miroir.
@@ -411,6 +415,17 @@ mise à jour ne puisse pas être interrompue ou doublée :
   dans la mise à jour. Une version qui ne démarre pas est annulée et n'est plus réessayée automatiquement.
 - Nouveaux paquets ou nouveaux fichiers à lier : la notification demande de relancer `./download.sh`.
 - IPC : `qs -p ~/.config/quickshell/bar ipc call updates shell` (vérifie, renvoie le dernier état connu).
+
+## Version de secours
+
+**Un module, un menu ou une fenêtre cassé** ne fait tomber que lui (`services/Parts.qml`) : il est remplacé par sa dernière
+version qui marchait, sinon par une icône d'alerte, et une notification donne le fichier et la ligne. Tout nouveau module se
+déclare donc par son nom dans `Components.ModuleRow`, et son menu avec `Services.Parts.panel("NomPanel")`.
+
+**Le cœur** (services, composants partagés, `main/Main.qml`) est différent : en QML, une erreur dans un seul service empêche tous les autres fichiers de charger. `shell.qml` ne dépend donc de rien : si
+`main/Main.qml` ne charge pas, il prend la dernière version qui a tourné 20 s (`~/.local/state/lumishell/shell-ok`, écrite
+par `scripts/save-good.sh`) et une notification donne le fichier et la ligne en cause. Corriger le fichier suffit : la barre se recharge.
+État : `qs -p ~/.config/quickshell/bar ipc call shell state` (`ok`, `partiel`, `secours`, `panne`), et `… shell error`.
 
 ## Performances (GPU / CPU)
 

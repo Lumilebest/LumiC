@@ -15,11 +15,14 @@ mode=${3:-upgrade}
 if [ "$mode" != light ] && [ -z "$LUMI_PTY" ]; then
   keep="$(dirname "$0")/pty-keep.py"
   if python3 -I -c 'import fcntl, pty, select, termios, tty' 2>/dev/null && [ -r "$keep" ]; then
+    [ -d "$XDG_RUNTIME_DIR" ] && export LUMI_LOG="$XDG_RUNTIME_DIR/lumishell-update.$$.log"
     LUMI_PTY=1 exec python3 -I "$keep" sh "$0" "$@"
   fi
   echo "⚠ python3 indisponible : ne ferme pas cette fenêtre pendant l'opération."
 fi
 unset LUMI_PTY
+log=$LUMI_LOG; unset LUMI_LOG
+[ -z "$log" ] || trap 'rm -f -- "$log"' EXIT
 trap '' HUP
 
 pause() { printf '\nAppuie sur Entrée pour fermer... '; read _; }
@@ -34,7 +37,13 @@ result="$XDG_RUNTIME_DIR/lumishell-update.result"
 locked=0
 finish() {
   [ "$locked" = 1 ] || return 0
-  printf 'rc=%s\nend=%s\n' "$1" "$(date +%s)" >"$result"
+  why=
+  if [ "$1" != 0 ] && [ -r "$log" ]; then
+    sleep 0.3   # le relais finit d'écrire l'affichage
+    why=$(python3 -I "$(dirname "$0")/update-why.py" "$log" 2>/dev/null | head -1)
+    [ -z "$why" ] || printf '\n→ Cause : %s\n' "$why"
+  fi
+  printf 'rc=%s\nend=%s\nwhy=%s\n' "$1" "$(date +%s)" "$why" >"$result"
   exec 9>&-
 }
 abort() { echo; echo "✖ $1"; finish 1; pause; exit 1; }
