@@ -132,7 +132,7 @@ Components.Pill {
             function esc(s) { return (s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
             function plural(n, one, many) { return n + " " + (n > 1 ? many : one) }
 
-            Component.onCompleted: { upd.refreshIfStale(); if (tab === "installed") pm.ensureLoaded(); }
+            Component.onCompleted: { upd.refreshIfStale(); Services.ShellUpdate.refreshIfStale(); if (tab === "installed") pm.ensureLoaded(); }
             onTabChanged: if (tab === "installed") pm.ensureLoaded()
 
             // ================= Diagnostics (seulement en cas de souci) =================
@@ -160,7 +160,7 @@ Components.Pill {
                     icon: "󰑐"; name: "Vérifier maintenant"
                     tone: root.hue
                     spinning: panel.upd.checking
-                    onActivated: panel.tab === "installed" ? panel.pm.reload() : panel.upd.refresh()
+                    onActivated: panel.tab === "installed" ? panel.pm.reload() : (panel.upd.refresh(), Services.ShellUpdate.refresh())
                 }
             }
 
@@ -549,6 +549,78 @@ Components.Pill {
                             tone: panel.srcColor(updTab.filter)
                             enabledBtn: !panel.upd.updateRunning
                             onActivated: panel.upd.runUpdate(updTab.filter)
+                        }
+                    }
+                }
+
+                // --- miroirs à jour, puis mise à jour (CachyOS) ---
+                // visible même sans mise à jour : un miroir en retard peut en cacher
+                Components.SoftButton {
+                    visible: panel.upd.hasRateMirrors
+                    width: parent.width
+                    icon: "󰓅"
+                    label: "Choisir des miroirs à jour, puis mettre à jour"
+                    tone: root.hue
+                    enabledBtn: !panel.upd.updateRunning
+                    onActivated: panel.upd.runUpdate("mirrors")
+                }
+
+                // --- le shell lui-même (dépôt git) ---
+                Components.GlassTile {
+                    id: shellCard
+                    readonly property var s: Services.ShellUpdate
+                    readonly property bool alert: s.bad || s.failed || s.conflicts > 0 || (s.behind > 0 && s.ahead > 0)
+                    visible: s.available
+                    width: parent.width
+                    height: shellCol.implicitHeight + 24
+                    Column {
+                        id: shellCol
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                        anchors.margins: 12
+                        spacing: 8
+                        Item {
+                            width: parent.width; height: shellTxt.implicitHeight
+                            Text {
+                                id: shellIcon
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: shellCard.alert ? "󰀦" : shellCard.s.behind > 0 ? "󰚰" : "󰊢"
+                                font.pixelSize: 16
+                                color: shellCard.alert ? Services.Theme.warning : root.hue
+                            }
+                            Column {
+                                id: shellTxt
+                                anchors.left: shellIcon.right; anchors.leftMargin: 10
+                                anchors.right: parent.right
+                                spacing: 1
+                                Text { text: "LumiShell"; color: Services.Theme.text; font.pixelSize: 13; font.weight: Font.Bold }
+                                Text {
+                                    width: parent.width; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                                    text: shellCard.s.status
+                                    color: Services.Theme.textDim; font.pixelSize: 11
+                                }
+                            }
+                        }
+                        Components.SoftButton {
+                            visible: shellCard.s.canApply
+                            width: parent.width
+                            icon: "󰚰"; label: "Mettre à jour le shell"
+                            tone: root.hue
+                            enabledBtn: !panel.upd.updateRunning
+                            onActivated: { Services.PopupManager.close(); Services.ShellUpdate.apply(); }
+                        }
+                        Item {
+                            width: parent.width; height: 24
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Mettre à jour automatiquement"
+                                color: Services.Theme.textDim; font.pixelSize: 12
+                            }
+                            Components.Switch {
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                tint: root.hue
+                                on: Services.Store.shellAutoUpdate
+                                onToggled: Services.Store.shellAutoUpdate = !Services.Store.shellAutoUpdate
+                            }
                         }
                     }
                 }

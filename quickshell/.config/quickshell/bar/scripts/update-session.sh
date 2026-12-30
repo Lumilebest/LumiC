@@ -78,7 +78,7 @@ if [ "$mode" = upgrade ] || [ "$mode" = install ]; then
   # --- espace disque (2 Gio minimum sur / et /var, plus les paquets à copier) ---
   need=2097152
   extra=$(du -sk "${XDG_CACHE_HOME:-$HOME/.cache}/lumishell/pkg" 2>/dev/null | cut -f1)
-  case "$cmd" in *-Syu*|*-Su\ *|*-Su) need=$((need + ${extra:-0})) ;; esac
+  case "$cmd" in *-Syu*|*-Syyu*|*-Su\ *|*-Su) need=$((need + ${extra:-0})) ;; esac
   for p in / /var; do
     avail=$(df -Pk "$p" 2>/dev/null | awk 'NR==2{print $4}')
     case "$avail" in ''|*[!0-9]*) continue ;; esac
@@ -97,7 +97,7 @@ fi
 # et revérifie leurs signatures avant l'installation.
 pre="${XDG_CACHE_HOME:-$HOME/.cache}/lumishell/pkg"
 case "$cmd" in
-  *-Syu*|*-Su\ *|*-Su)
+  *-Syu*|*-Syyu*|*-Su\ *|*-Su)
     rm -f -- "$pre"/*.part   # partiels : pacman reprend la main sur ceux-là
     find "$pre" -maxdepth 1 -type l -delete 2>/dev/null   # root ne suit aucun lien de ce dossier
     set -- "$pre"/*.pkg.tar.*

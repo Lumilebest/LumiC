@@ -26,6 +26,7 @@ ShellRoot {
         Services.DynamicTheme.outputPath; // instancie tôt : crée ~/.config/lumishell si absent
         Services.SddmSync.inputs; // écran de connexion assorti (sans effet si le thème SDDM n'est pas installé)
         Services.Idle.enabled; // instancie tôt : rétablit "veille coupée" dès le boot
+        Services.ShellUpdate.available; // surveille le dépôt du shell dès le boot
         Services.Sounds.warmUp(); // init audio Qt différée (sinon le 1er son fige la barre ~1 s)
         Services.BatteryRules.rules; // les règles batterie doivent tourner même si le menu Énergie n'est jamais ouvert
         Services.WallpaperX.folderContents; // instancie tôt : diaporama actif, fond courant (awww query) et miniatures prêts dès le boot
@@ -260,10 +261,12 @@ ShellRoot {
         function open(): void { Services.UpdatesX.openRequested(); }
         function check(): void { Services.UpdatesX.refresh(); }
         function count(): int { return Services.UpdatesX.count; }
+        function shell(): string { Services.ShellUpdate.refresh(); return Services.ShellUpdate.status; }
     }
 
     LockScreen.Lock {}
     Launcher.Launcher {}
     Launcher.ClipboardLauncher {}
+    Launcher.CommandSheet {}
 
 }

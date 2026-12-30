@@ -121,7 +121,10 @@ focus clavier exclusif, navigation ↑/↓/Entrée/Échap (mutualisée dans
   de tout l'historique.
   IPC : `qs -p ~/.config/quickshell/bar ipc call clipboard toggle` (aussi `open`/`close`).
 
-Les deux restent utilisables en parallèle du module presse-papiers de
+- **Commandes Linux** (`modules/launcher/CommandSheet.qml`) : aide-mémoire (fichiers, pacman, yay, git), un clic
+  copie la commande. Contrôle > Commandes Linux, ou IPC `commands toggle`. Les commandes sont dans `sections`.
+
+Les deux premiers restent utilisables en parallèle du module presse-papiers de
 la barre (icône 󰆒, popup ancré) — ce dernier reste pratique pour un
 accès rapide à la souris sans quitter le contexte de la barre.
 
@@ -138,7 +141,7 @@ bar/
 │   ├── bar/                 # pills cliquables de la barre (3 îlots)
 │   ├── panels/               # contenu des popups (CPU, WiFi, Sound, etc.)
 │   ├── osd/                  # toasts + OSD volume/luminosité
-│   └── launcher/             # Launcher.qml (apps+calc), ClipboardLauncher.qml — overlays plein écran
+│   └── launcher/             # Launcher.qml (apps+calc), ClipboardLauncher.qml, CommandSheet.qml (aide-mémoire) — overlays plein écran
 ├── components/              # Pill, Island, GlassCard, Marquee, IconButton, OverlayFrame, SearchOverlayKeys
 │   └── GlassCard.qml         # surface glassmorphism partagée (dégradé translucide + bordure lumineuse + ombre douce)
 ├── ui/Text.qml              # type Text du shell : police et chiffres à largeur fixe
@@ -370,6 +373,8 @@ mise à jour ne puisse pas être interrompue ou doublée :
   verrou et mêmes contrôles qu'une installation.
 - **Installer un paquet** (`scripts/install-package.sh`) : si des mises à jour sont en attente, elles sont installées avec lui
   (`-Syu`), pour ne pas mélanger les versions.
+- **Miroirs à jour, puis mise à jour** (bouton du menu, visible si `cachyos-rate-mirrors` est installé) :
+  `sudo cachyos-rate-mirrors && sudo pacman -Syyu`. Si le classement des miroirs échoue, la mise à jour n'est pas lancée.
 - Pas de rafraîchissement automatique pendant une mise à jour ; notifications seulement après une vérification sans erreur.
 
 ### Téléchargement en arrière-plan & progression (façon GNOME Logiciels / Discover / pamac)
@@ -390,10 +395,21 @@ mise à jour ne puisse pas être interrompue ou doublée :
   sur la tuile = vérifier maintenant).
 - **Fin d'opération** : `update-session.sh` écrit le résultat dans `$XDG_RUNTIME_DIR/lumishell-update.result` et rend le
   verrou avant d'attendre Entrée ; la barre notifie « terminée » ou « non terminée ».
-- **Fusion des `.pacnew`** (`scripts/merge-pacnew.sh`) : copie tes versions dans `/var/lib/lumishell/pacnew/<date>` avant
-  `pacdiff`, puis remet la config de pacman si un dépôt a disparu ou n'a plus de miroir.
+- **Fusion des `.pacnew`** (`scripts/merge-pacnew.sh`) : copie tes versions dans `/var/lib/lumishell/pacnew/<date>`, puis
+  fusion automatique à trois versions (`diff3`, original repris des anciens paquets en cache) avec aperçu et confirmation.
+  `pacdiff` ne sert que pour le reste : conflits, original absent du cache, fichiers sensibles (comptes, PAM, fstab). Remet la config de pacman si un dépôt a disparu ou n'a plus de miroir.
 - **News Arch** : signalées 7 jours, ou jusqu'à « Marquer comme lu » (`newsReadUntil` dans `store.json`).
 - **Notification cliquable** : un clic ouvre le menu des mises à jour. IPC : `qs -p ~/.config/quickshell/bar ipc call updates open|check|count`.
+
+### Mise à jour du shell (`services/ShellUpdate.qml`, `scripts/shell-update.sh`)
+
+- Le dépôt git est vérifié toutes les heures (clé SSH, sinon https). « Mettre à jour automatiquement »
+  (`shellAutoUpdate` dans `store.json`) installe les nouveautés puis relance la barre, hors jeu, plein écran,
+  menu ouvert, verrouillage ou mise à jour du système.
+- **Avance rapide seulement** : rien n'est fait si tu as des commits non envoyés, ou si un fichier modifié ici l'est aussi
+  dans la mise à jour. Une version qui ne démarre pas est annulée et n'est plus réessayée automatiquement.
+- Nouveaux paquets ou nouveaux fichiers à lier : la notification demande de relancer `./download.sh`.
+- IPC : `qs -p ~/.config/quickshell/bar ipc call updates shell` (vérifie, renvoie le dernier état connu).
 
 ## Performances (GPU / CPU)
 

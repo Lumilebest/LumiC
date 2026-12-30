@@ -41,6 +41,7 @@ Singleton {
     property int aurCount: 0
     property int flatpakCount: 0
 
+    property bool hasRateMirrors: false   // cachyos-rate-mirrors installé (CachyOS)
     property string helper: ""            // "paru" | "yay" | "" (pacman seul)
     property bool hasCheckupdates: true
     property bool hasFlatpak: false
@@ -212,6 +213,7 @@ Singleton {
             if (i > 0) info[l.slice(0, i)] = l.slice(i + 1).trim();
         }
         root.helper = info.helper || "";
+        root.hasRateMirrors = info.ratemirrors === "1";
         root.hasCheckupdates = info.checkupdates !== "0";
         root.hasFlatpak = info.flatpak === "1";
         root.hasPacdiff = info.pacdiff === "1";
@@ -414,10 +416,12 @@ Singleton {
 
     // ---------- lancement de la mise à jour ----------
     // kind : "all" (dépôts + AUR + flatpak) | "repo" (pacman seul) | "aur" | "flatpak"
+    //        | "mirrors" (classe les miroirs, puis -Syyu : bases relues depuis les nouveaux)
     function commandFor(kind) {
         const pac = "sudo pacman -Syu";
         const full = root.helper.length > 0 ? root.helper + " -Syu" : pac;
         const flat = "flatpak update";
+        if (kind === "mirrors") return "sudo cachyos-rate-mirrors && sudo pacman -Syyu";
         if (kind === "repo") return pac;
         if (kind === "aur") return root.helper.length > 0 ? root.helper + " -Sua" : pac;
         if (kind === "flatpak") return flat;
@@ -425,7 +429,7 @@ Singleton {
     }
 
     function _labelFor(kind) {
-        return kind === "repo" ? "dépôts" : kind === "aur" ? "AUR" : kind === "flatpak" ? "Flatpak" : "complète";
+        return kind === "repo" ? "dépôts" : kind === "aur" ? "AUR" : kind === "flatpak" ? "Flatpak" : kind === "mirrors" ? "avec miroirs à jour" : "complète";
     }
 
     function _q(s) { return "'" + s.replace(/'/g, "'\\''") + "'"; }

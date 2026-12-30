@@ -44,6 +44,7 @@ Singleton {
     property alias gameModeSession: adapter.gameModeSession
     property alias autoQuiet: adapter.autoQuiet
     property alias updatesAutoDownload: adapter.updatesAutoDownload
+    property alias shellAutoUpdate: adapter.shellAutoUpdate
     property alias pkgSearchInstaller: adapter.pkgSearchInstaller
     property alias newsReadUntil: adapter.newsReadUntil
     property alias trayCollapsed: adapter.trayCollapsed
@@ -137,6 +138,7 @@ Singleton {
             property real uiSoundVolume: 0.5
             property bool idleDisabled: false       // veille auto coupée (voir Idle.qml)
             property bool updatesAutoDownload: true // pré-téléchargement des MAJ en arrière-plan (voir UpdatesX.qml)
+            property bool shellAutoUpdate: true     // mise à jour du shell depuis son dépôt (voir ShellUpdate.qml)
             property bool barBottom: false          // barre en bas de l'écran
             property bool barPercent: false         // pourcentages dans la barre (sinon jauges et icônes)
             property bool trayCollapsed: false      // icônes du tray repliées derrière le chevron

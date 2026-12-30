@@ -213,6 +213,14 @@ Components.IconButton {
                 }
             }
 
+            // aide-mémoire (modules/launcher/CommandSheet.qml)
+            Components.ActionTile {
+                width: parent.width
+                icon: "󰆍"
+                label: "Commandes Linux"
+                onTriggered: Services.PopupManager.menuRequested("commands")
+            }
+
             // --- écran de la barre (seulement s'il y a un choix) ---
             Components.GlassTile {
                 visible: Quickshell.screens.length > 1

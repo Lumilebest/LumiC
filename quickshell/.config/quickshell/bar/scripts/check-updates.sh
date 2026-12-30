@@ -68,6 +68,7 @@ has() { command -v "$1" >/dev/null 2>&1; }
 {
   echo "helper=$(has paru && echo paru || (has yay && echo yay))"
   echo "checkupdates=$(has checkupdates && echo 1 || echo 0)"
+  echo "ratemirrors=$(has cachyos-rate-mirrors && echo 1 || echo 0)"
   echo "flatpak=$(has flatpak && echo 1 || echo 0)"
   echo "pacdiff=$(has pacdiff && echo 1 || echo 0)"
   echo "norepo=$(for r in $(pacman-conf --repo-list 2>/dev/null); do [ -n "$(pacman-conf --repo="$r" Server 2>/dev/null)" ] || printf '%s ' "$r"; done)"
