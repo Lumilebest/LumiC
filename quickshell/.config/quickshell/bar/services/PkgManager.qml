@@ -32,9 +32,9 @@ Singleton {
         proc.running = true;
     }
 
-    // paquets qu'il vaut mieux ne jamais retirer à la légère
+    // paquets système : le menu ne propose pas de les retirer (terminal seulement)
     function isCore(name) {
-        return /^(linux(-[a-z0-9]+)?|linux-firmware|glibc|systemd|systemd-libs|pacman|base|bash|coreutils|filesystem|sudo|grub|mkinitcpio|dracut|limine|hyprland|quickshell|mesa|nvidia.*|networkmanager|util-linux|shadow|pam)$/.test(name);
+        return /^(linux(-[a-z0-9]+)*|glibc|systemd|systemd-libs|systemd-sysvcompat|pacman|base|bash|coreutils|filesystem|sudo|grub|mkinitcpio|dracut|limine|limine-mkinitcpio-hook|efibootmgr|cryptsetup|btrfs-progs|(archlinux|cachyos)-keyring|cachyos(-v[34])?-mirrorlist|cachyos-hooks|dbus|dbus-broker(-units)?|sddm|hyprland|quickshell|mesa|nvidia.*|networkmanager|util-linux|shadow|pam)$/.test(name);
     }
 
     function removeCommand(p) {
@@ -45,7 +45,7 @@ Singleton {
         // fichiers de config modifiés en .pacsave (pas de -n)
         return "sudo pacman -Rs " + q(p.name);
     }
-    function remove(p) { UpdatesX.runPkgOp("Désinstallation de " + p.name, root.removeCommand(p)); }
+    function remove(p) { if (p.source === "flatpak" || !root.isCore(p.name)) UpdatesX.runPkgOp("Désinstallation de " + p.name, root.removeCommand(p)); }
 
     // dépendance -> installé explicitement (et inversement)
     function setExplicit(p, explicit) {

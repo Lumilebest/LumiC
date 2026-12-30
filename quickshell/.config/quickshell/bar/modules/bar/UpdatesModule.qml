@@ -1145,7 +1145,7 @@ Components.Pill {
                                     width: parent.width; wrapMode: Text.WordWrap
                                     font.pixelSize: 11
                                     color: ir.core ? Services.Theme.danger : Services.Theme.textDim
-                                    text: ir.core ? "Essentiel au système : le retirer peut l'empêcher de démarrer."
+                                    text: ir.core ? "Essentiel au système : le retirer peut l'empêcher de démarrer. Le menu ne le propose pas."
                                         : "D'autres paquets en ont besoin : retire-les d'abord (pacman refusera sinon)."
                                 }
                                 Row {
@@ -1175,7 +1175,7 @@ Components.Pill {
                                     Components.SoftButton {
                                         id: rmBtn
                                         readonly property bool asking: instTab.confirm === ir.k
-                                        visible: !ir.blocked
+                                        visible: !ir.blocked && !ir.core
                                         width: actRow.wideW
                                         icon: "󰆴"
                                         label: asking ? "Confirmer la désinstallation" : "Désinstaller"

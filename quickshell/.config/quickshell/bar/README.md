@@ -368,11 +368,12 @@ mise à jour ne puisse pas être interrompue ou doublée :
   et termine son travail ; aux questions restantes, la réponse est « non ».
 - **`systemd-inhibit`** (veille + extinction bloquées pendant l'opération).
 - **Contrôles avant lancement** : `db.lck` (jamais supprimé automatiquement), batterie < 40 % sur secteur absent, moins de
-  2 Gio libres sur `/` ou `/var`, `CheckSpace` désactivé.
+  2 Gio libres sur `/` ou `/var`, moins de 100 Mo sur un `/boot` séparé, `CheckSpace` désactivé.
+- **Paquets système** (`PkgManager.isCore`) : le menu ne propose pas de les désinstaller.
 - **Orphelins** (`scripts/remove-orphans.sh`) : liste affichée, confirmation (défaut : non), `-Rs` et non `-Rns`. Même
   verrou et mêmes contrôles qu'une installation.
 - **Installer un paquet** (`scripts/install-package.sh`) : si des mises à jour sont en attente, elles sont installées avec lui
-  (`-Syu`), pour ne pas mélanger les versions.
+  (`-Syu`), pour ne pas mélanger les versions. Si la base est trop ancienne (404), la mise à jour complète est proposée.
 - **Miroirs à jour, puis mise à jour** (bouton du menu, visible si `cachyos-rate-mirrors` est installé) :
   `sudo cachyos-rate-mirrors && sudo pacman -Syyu`. Si le classement des miroirs échoue, la mise à jour n'est pas lancée.
 - Pas de rafraîchissement automatique pendant une mise à jour ; notifications seulement après une vérification sans erreur.

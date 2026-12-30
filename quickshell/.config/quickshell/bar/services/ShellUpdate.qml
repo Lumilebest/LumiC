@@ -74,7 +74,7 @@ Singleton {
                 root.ahead = Number(o.ahead) || 0;
                 root.conflicts = root.behind > 0 ? Number(o.conflict) || 0 : 0;
                 root.bad = o.bad === "1" && root.behind > 0;
-                if (o.remote !== root.remote) root.failed = false;
+                root.failed = false;   // un échec passager est retenté après chaque vérification
                 root.remote = o.remote || "";
                 root.log = o.log;
                 root.lastChecked = new Date();
@@ -110,7 +110,7 @@ Singleton {
     Timer {
         interval: 60000; repeat: true
         running: Store.shellAutoUpdate && root.canApply && !root.bad && !root.failed
-        onTriggered: if (!GameMode.gameRunning && !NotificationsX.autoQuiet && !PopupManager.visible
+        onTriggered: if (!GameMode.gameRunning && !NotificationsX.fullscreenActive && !Privacy.screen && !PopupManager.visible
                          && !UpdatesX.updateRunning && !UpdatesX.prefetching) root.apply()
     }
 }

@@ -18,4 +18,17 @@ if LC_ALL=C pacman -Qu 2>/dev/null | grep -qv '\[ignored\]'; then
 fi
 echo "\$ $* $op --needed $pkg"
 echo
-exec "$@" "$op" --needed "$pkg"
+"$@" "$op" --needed "$pkg"
+rc=$?
+# Base de pacman trop ancienne : le miroir n'a plus cette version (erreur 404).
+# La base de checkupdates, plus récente, dit si le système est en retard.
+db="${CHECKUPDATES_DB:-${XDG_CACHE_HOME:-$HOME/.cache}/lumishell/checkup-db}"
+if [ "$rc" -ne 0 ] && [ "$op" = -S ] && [ -d "$db/sync" ] \
+   && LC_ALL=C pacman -Qu --dbpath "$db" 2>/dev/null | grep -qv '\[ignored\]'; then
+  echo
+  echo "Si l'erreur est un téléchargement introuvable (404), c'est que le système n'est pas à jour."
+  printf 'Réessayer avec la mise à jour complète ? [o/N] '
+  read -r a
+  case "$a" in o|O|y|Y|oui|OUI|yes) "$@" -Syu --needed "$pkg"; rc=$? ;; esac
+fi
+exit "$rc"

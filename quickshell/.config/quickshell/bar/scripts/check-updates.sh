@@ -33,6 +33,7 @@ has() { command -v "$1" >/dev/null 2>&1; }
   else
     pacman -Qu >"$d/repo" 2>/dev/null; r=$?
     [ "$r" = 1 ] && r=0
+    sed -i '/\[ignored\]/d' "$d/repo"
   fi
   echo "$r" >"$d/rc_repo"
 ) &
@@ -46,6 +47,7 @@ has() { command -v "$1" >/dev/null 2>&1; }
     # message d'erreur fait la différence (un avertissement n'en est pas une) ;
     # 124 = timeout
     [ "$r" = 1 ] && ! grep -qiE 'error|fail|could not|unable' "$d/aur.err" && r=0
+    sed -i '/\[ignored\]/d' "$d/aur"   # IgnorePkg : jamais installés, donc pas « en attente »
     echo "$r" >"$d/rc_aur"
   fi
 ) &

@@ -59,8 +59,8 @@ merge)
 restart)
   pid=$2 old=$3 new=$4 need=$5
   mapfile -d '' -t argv <"/proc/$pid/cmdline"
-  case "${argv[0]##*/}" in qs|quickshell) ;; *) exit 1 ;; esac
   note() { sleep 2; notify-send -a LumiShell -i software-update-available "$@"; }
+  case "${argv[0]##*/}" in qs|quickshell) ;; *) note "Shell mis à jour" "Reconnecte-toi pour utiliser la nouvelle version."; exit 1 ;; esac
   start() {
     while is_locked; do sleep 5; done
     kill "$pid" 2>/dev/null

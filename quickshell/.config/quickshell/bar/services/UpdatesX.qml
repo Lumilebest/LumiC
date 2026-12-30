@@ -183,7 +183,13 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: root._parse(this.text)
         }
-        onExited: { root.checking = false; Qt.callLater(root.maybePrefetch); }
+        onExited: {
+            root.checking = false;
+            // après un échec de téléchargement : attendre la vérification suivante,
+            // sinon échec -> vérification -> échec en boucle
+            if (root._prefetchFailed) root._prefetchFailed = false;
+            else Qt.callLater(root.maybePrefetch);
+        }
     }
 
     // paquets pour lesquels on veut lire les news / redémarrer
@@ -372,6 +378,7 @@ Singleton {
         root._prefetchCancelled = true;
     }
     property bool _prefetchCancelled: false
+    property bool _prefetchFailed: false
 
     Process {
         id: prefetchProc
@@ -383,7 +390,7 @@ Singleton {
             if (code === 0) { root.dlRemainingBytes = 0; root.prefetchPaused = ""; }
             else if (code === 10) root.prefetchPaused = "metered";
             else if (code === 11) root.prefetchPaused = "";
-            else { root.prefetchPaused = "error"; root._recount(); }
+            else { root.prefetchPaused = "error"; root._prefetchFailed = !proc.running && !root.updateRunning; root._recount(); }
         }
     }
     // Progression : taille du dossier de cache (fichiers .part compris).
@@ -437,7 +444,8 @@ Singleton {
     // Point d'entrée unique : refuse tout lancement si une opération est déjà en cours.
     property string opTitle: ""           // titre de l'opération en cours (terminal)
     property string opMode: ""            // upgrade | install | light
-    function _begin(title, cmd, mode) {
+    // total : paquets attendus dans pacman.log (0 = inconnu)
+    function _begin(title, cmd, mode, total) {
         if (root.updateRunning) return;
         root.opTitle = title;
         root.opMode = mode;
@@ -449,7 +457,7 @@ Singleton {
         root.installDone = 0;
         root.installLast = "";
         root.installPhase = "";
-        root.installTotal = mode === "upgrade" ? root.repoCount + root.aurCount : 0;
+        root.installTotal = total ?? 0;
         root._logOffset = -1;
         if (!probe.running) probe.running = true;   // relève tout de suite la taille du journal
         launchProc.command = ["sh", Quickshell.shellDir + "/scripts/launch-update.sh", title, cmd, mode];
@@ -457,7 +465,11 @@ Singleton {
         watchTimer.restart();
     }
 
-    function runUpdate(kind) { _begin("Mise à jour " + root._labelFor(kind), root.commandFor(kind), "upgrade"); }
+    function runUpdate(kind) {
+        _begin("Mise à jour " + root._labelFor(kind), root.commandFor(kind), "upgrade",
+               kind === "flatpak" ? 0 : kind === "aur" ? root.aurCount
+               : kind === "all" ? root.repoCount + root.aurCount : root.repoCount);
+    }
     function runPacdiff() { _begin("Fusion des .pacnew", "bash " + root._q(Quickshell.shellDir + "/scripts/merge-pacnew.sh"), "light"); }
     // installation / désinstallation d'un paquet (services/PkgSearch.qml, PkgManager.qml)
     function runInstall(name, cmd) { _begin("Installation de " + name, cmd, "install"); }
@@ -474,7 +486,7 @@ Singleton {
                 root.lastOpTitle + " : non terminée", "Annulée ou en erreur : le détail est dans le terminal."]);
         else if (rc === 0 && root.opMode === "upgrade")
             Quickshell.execDetached(["notify-send", "-a", "Mises à jour", "-i", "software-update-available",
-                root.lastOpTitle + " : terminée", root.installDone > 0 ? root.installDone + " paquet(s) installé(s)" : "Rien à installer"]);
+                root.lastOpTitle + " : terminée", root.installDone > 0 ? root.installDone + " paquet(s) installé(s)" : "Le détail est dans le terminal."]);
         root.updateRunning = false;
         root.installTotal = 0;
         root._logOffset = -1;

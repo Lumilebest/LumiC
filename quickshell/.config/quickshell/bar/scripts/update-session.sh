@@ -88,6 +88,16 @@ if [ "$mode" = upgrade ] || [ "$mode" = install ]; then
     fi
   done
 
+  # /boot séparé et presque plein : l'image du nouveau noyau serait tronquée
+  if mountpoint -q /boot 2>/dev/null; then
+    avail=$(df -Pk /boot 2>/dev/null | awk 'NR==2{print $4}')
+    case "$avail" in ''|*[!0-9]*) avail=999999 ;; esac
+    if [ "$avail" -lt 102400 ]; then
+      echo "⚠ Plus que $((avail / 1024)) Mo libres sur /boot : un nouveau noyau peut ne pas tenir et le PC ne plus démarrer."
+      ask "Continuer quand même ?" || abort "Annulé — supprime d'anciens noyaux ou instantanés de /boot."
+    fi
+  fi
+
   grep -qE '^[[:space:]]*CheckSpace' /etc/pacman.conf 2>/dev/null \
     || echo "⚠ CheckSpace est désactivé dans /etc/pacman.conf : pacman ne vérifie pas l'espace disque."
 fi
@@ -135,7 +145,7 @@ if [ "$rc" -eq 0 ]; then
 else
   echo "✖ Terminé avec une erreur (code $rc) — lis les messages ci-dessus AVANT de redémarrer."
 fi
-if [ "$mode" = upgrade ] && [ ! -d "/usr/lib/modules/$(uname -r)" ]; then
+if [ "$mode" != light ] && [ ! -d "/usr/lib/modules/$(uname -r)" ]; then
   echo "⚠ Le noyau a été mis à jour : redémarre dès que possible (modules du noyau actuel supprimés)."
 fi
 pause
