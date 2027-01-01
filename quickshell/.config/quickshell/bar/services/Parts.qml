@@ -26,11 +26,13 @@ Singleton {
     // Component prêt à l'emploi, ou null. path : depuis la racine, ex. "modules/bar/WifiModule.qml"
     function component(path) {
         if (path in root._cache) return root._cache[path];
-        let c = Qt.createComponent(Qt.resolvedUrl("../" + path));
+        // root comme parent : sans lui, le composant est détruit avec le menu qui l'a
+        // demandé, et le cache garde une coquille vide (onglets vides à la réouverture)
+        let c = Qt.createComponent(Qt.resolvedUrl("../" + path), Component.PreferSynchronous, root);
         if (c.status !== Component.Ready) {
             const e = c.errorString();
             console.error("morceau cassé :", path, e);
-            c = Qt.createComponent(root._old + path);
+            c = Qt.createComponent(root._old + path, Component.PreferSynchronous, root);
             if (c.status !== Component.Ready) c = null;
             const b = { path: path, error: root._short(e), old: c !== null };
             Qt.callLater(() => { root.broken = root.broken.concat([b]); tell.restart(); });   // hors de la liaison en cours

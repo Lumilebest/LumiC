@@ -279,6 +279,7 @@ Singleton {
     onCpuPopupOpenChanged: {
         if (cpuPopupOpen) {
             root._prevProcCpu = ({});
+            root._prevProcStat = null;
             root._raplPrevUj = -1;
             root.cpuPowerW = 0;
             raplProc.running = true;
@@ -746,6 +747,7 @@ Singleton {
     }
 
     property var _prevProcCpu: ({})  // { pid: cpuTicks }
+    property var _prevProcStat: null // { idle, total } lus en même temps
 
     Process {
         id: topProc
@@ -754,13 +756,15 @@ Singleton {
         // entières, donc des pas de ~33% sur une fenêtre de 3s). Le nom
         // (comm) est entre parenthèses et peut contenir espaces et
         // parenthèses : on isole donc la DERNIÈRE ")" avant de découper.
-        // Une ligne par processus : "pid<TAB>nom<TAB>ticks".
+        // Une ligne par processus : "pid<TAB>nom<TAB>ticks", après celle du
+        // processeur entier : "cpu<TAB>inactif<TAB>total".
         command: ["sh", "-c",
-            "awk '{ i=index($0,\"(\"); j=0; " +
+            "awk 'FILENAME==\"/proc/stat\" { if(FNR==1) printf \"cpu\\t%d\\t%d\\n\", $5+$6, $2+$3+$4+$5+$6+$7+$8+$9; next } " +
+            "{ i=index($0,\"(\"); j=0; " +
             "for(k=length($0);k>i;k--) if(substr($0,k,1)==\")\"){j=k;break}; " +
             "if(!j) next; n=split(substr($0,j+2),a,\" \"); " +
             "printf \"%s\\t%s\\t%d\\n\", substr($0,1,i-2), substr($0,i+1,j-i-1), a[12]+a[13] }' " +
-            "/proc/[0-9]*/stat 2>/dev/null"]
+            "/proc/stat /proc/[0-9]*/stat 2>/dev/null"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = this.text.trim().split("\n").filter(l => l.length > 0);
@@ -774,7 +778,16 @@ Singleton {
                 // (charge globale x nb de threads). Sert de référence 100% :
                 // la part d'un processus = ce qu'il consomme / ce que le CPU
                 // consomme au total, pas / la capacité maximale de la machine.
-                const busyCores = Math.max(root.cpuLoad * root.coreCount, 0.02);
+                // Mesuré sur la même durée que les processus : cpuLoad a jusqu'à
+                // 3 s de retard, et donnait 100 % à chacun quand la charge montait.
+                const head = (lines[0] ?? "").split("\t");
+                const stat = head[0] === "cpu" ? { idle: Number(head[1]), total: Number(head[2]) } : null;
+                if (stat) lines.shift();
+                const ps = root._prevProcStat;
+                const load = stat && ps && stat.total > ps.total
+                    ? 1 - (stat.idle - ps.idle) / (stat.total - ps.total) : root.cpuLoad;
+                root._prevProcStat = stat;
+                const busyCores = Math.max(load * root.coreCount, 0.02);
 
                 for (const l of lines) {
                     const parts = l.split("\t");
