@@ -468,6 +468,9 @@ par `scripts/save-good.sh`) et une notification donne le fichier et la ligne en 
   sauvegardés pour les réseaux déjà connus (D-Bus, `Quickshell.Networking`),
   affiche les erreurs de connexion, permet de déconnecter ou d'oublier
   un réseau, liste scrollable.
+- **Réseau par câble USB** (`scripts/usb-net.sh`) : téléphone en partage de connexion, clé 4G vue comme une carte réseau ou
+  adaptateur Ethernet. NetworkManager s'y connecte seul et le préfère au Wi-Fi ; le menu réseau montre l'appareil, son
+  débit et un bouton Connecter / Déconnecter. iPhone : `usbmuxd` est nécessaire, et il faut accepter « Se fier ».
 - **Wi-Fi particuliers** (`scripts/wifi.sh`) : réseaux d'entreprise
   802.1X / eduroam (PEAP, TTLS, certificat client, vérification du
   serveur), réseaux masqués, WEP. Les mots de passe passent par stdin,

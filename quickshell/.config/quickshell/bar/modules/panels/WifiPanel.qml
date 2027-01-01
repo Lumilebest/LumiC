@@ -62,7 +62,7 @@ Item {
         // --- Bandeau Ethernet actif : visible même si le WiFi est
         // désactivé, la connexion filaire est indépendante ---
         Rectangle {
-            visible: Services.Network.isEthernetActive
+            visible: Services.Network.isEthernetActive && !Services.Network.activeUsb
             width: parent.width
             height: 36
             radius: Services.Theme.radiusS
@@ -91,6 +91,76 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                 }
             }
+        }
+
+        // --- Réseaux par câble USB : téléphone en partage de connexion, adaptateur ---
+        Repeater {
+            // modèle = nombre de lignes : elles sont mises à jour, pas recréées
+            model: Services.Network.usbNetworks.length
+            delegate: Components.GlassTile {
+                id: usbTile
+                required property int index
+                readonly property var net: Services.Network.usbNetworks[index] ?? ({ iface: "", label: "", phone: false, connected: false, busy: false, hasLink: false, active: false })
+                width: col.width
+                height: Math.max(60, usbText.implicitHeight + 22)
+
+                Components.IconBadge {
+                    id: usbIcon
+                    anchors.left: parent.left; anchors.leftMargin: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 38
+                    icon: usbTile.net.phone ? "󰄜" : "󰕓"
+                    on: usbTile.net.active
+                    tone: usbTile.net.connected ? Services.Theme.popupAccent : Services.Theme.textDim
+                }
+                Column {
+                    id: usbText
+                    anchors.left: usbIcon.right; anchors.leftMargin: 10
+                    anchors.right: usbBtn.visible ? usbBtn.left : parent.right; anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
+                    Text {
+                        width: parent.width
+                        text: usbTile.net.label
+                        textFormat: Text.PlainText
+                        color: Services.Theme.text
+                        font.pixelSize: 13; font.weight: Font.Bold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        text: usbTile.net.busy ? "Connexion par USB…"
+                            : usbTile.net.active ? "USB · ↓ " + Services.Network.formatRate(Services.Network.downKBps) + "  ↑ " + Services.Network.formatRate(Services.Network.upKBps)
+                            : usbTile.net.connected ? "USB · connecté, en réserve"
+                            : usbTile.net.hasLink ? "USB · non connecté"
+                            : usbTile.net.phone ? "Active le partage de connexion sur le téléphone"
+                            : "Câble réseau débranché"
+                        color: Services.Theme.textDim
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                    }
+                }
+                Components.SoftButton {
+                    id: usbBtn
+                    visible: usbTile.net.connected || usbTile.net.hasLink
+                    enabledBtn: !usbTile.net.busy
+                    anchors.right: parent.right; anchors.rightMargin: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: usbTile.net.connected ? "Déconnecter" : "Connecter"
+                    tone: usbTile.net.connected ? Services.Theme.danger : Services.Theme.text
+                    onActivated: Services.Network.setUsbConnected(usbTile.net.iface, !usbTile.net.connected)
+                }
+            }
+        }
+        Text {
+            visible: Services.Network.usbError.length > 0
+            width: parent.width
+            leftPadding: 8
+            text: Services.Network.usbError
+            textFormat: Text.PlainText
+            color: Services.Theme.danger
+            font.pixelSize: 12
+            wrapMode: Text.Wrap
         }
 
         // --- Portail captif : connecté, mais page d'accueil à valider ---

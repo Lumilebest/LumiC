@@ -35,7 +35,8 @@ Components.Pill {
 
     // Barre : icône seule (signal). Réseau, débit et IP sont dans l'info-bulle.
     tip: ({
-        title: Services.Network.isEthernetActive ? "Ethernet · " + Services.Network.activeInterface
+        title: Services.Network.activeUsb ? "USB · " + Services.Network.activeUsb.label
+             : Services.Network.isEthernetActive ? "Ethernet · " + Services.Network.activeInterface
              : !Services.Network.wifiEnabled ? "Wi-Fi désactivé"
              : Services.Network.currentSsid || "Wi-Fi non connecté",
         rows: (root.connected || Services.Network.isEthernetActive ? [
@@ -67,10 +68,10 @@ Components.Pill {
             }
         }
 
-        // Ethernet : la route ne passe pas par le Wi-Fi
+        // Câble (Ethernet, téléphone ou adaptateur USB) : la route ne passe pas par le Wi-Fi
         Text {
             visible: Services.Network.isEthernetActive
-            text: "󰈀"
+            text: !Services.Network.activeUsb ? "󰈀" : Services.Network.activeUsb.phone ? "󰄜" : "󰕓"
             color: root.iconColor
             font.pixelSize: 14
             anchors.verticalCenter: parent.verticalCenter

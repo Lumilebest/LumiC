@@ -89,6 +89,55 @@ Singleton {
     }
     property var _prevBytes: null  // {rx, tx, t}
 
+    // --- Réseaux par câble USB (téléphone en partage de connexion, clé 4G,
+    // adaptateur) ---
+    // NetworkManager les voit comme des cartes filaires et s'y connecte seul.
+    // scripts/usb-net.sh les reconnaît ; relancé quand une carte apparaît ou part.
+    readonly property var _wired: Networking.devices.values.filter(d => d.type === DeviceType.Wired)
+    readonly property string _wiredNames: _wired.map(d => d.name).sort().join(" ")
+    property var _usbInfo: ({})      // { carte: { name, phone } }
+    // [{iface, label, phone, connected, busy, hasLink, active}] ; active = porte la connexion
+    readonly property var usbNetworks: _wired.filter(d => d.name in root._usbInfo).map(d => ({
+        iface: d.name,
+        label: root._usbInfo[d.name].name || (root._usbInfo[d.name].phone ? "Téléphone" : "Adaptateur USB"),
+        phone: root._usbInfo[d.name].phone,
+        connected: d.connected,
+        busy: d.state === ConnectionState.Connecting || d.state === ConnectionState.Disconnecting || root.usbPending === d.name,
+        hasLink: d.hasLink,
+        active: d.name === root.activeInterface
+    }))
+    readonly property var activeUsb: usbNetworks.find(n => n.active) ?? null
+    property string usbPending: ""
+    property string usbError: ""
+
+    on_WiredNamesChanged: { root.usbError = ""; usbScan.restart(); }
+    // court délai : udev renomme la carte (usb0 -> enp…) juste après le branchement
+    Timer { id: usbScan; interval: 300; running: true; onTriggered: { usbProc.running = false; usbProc.running = true; } }
+    Process {
+        id: usbProc
+        command: ["bash", Quickshell.shellDir + "/scripts/usb-net.sh"]
+        stdout: StdioCollector {
+            onStreamFinished: { try { root._usbInfo = JSON.parse(this.text); } catch (e) {} }
+        }
+    }
+    // nmcli : crée le profil s'il n'existe pas encore. Une carte déconnectée ici
+    // le reste jusqu'au prochain branchement.
+    function setUsbConnected(iface, on) {
+        if (usbAction.running) return;
+        root.usbError = "";
+        root.usbPending = iface;
+        usbAction.command = ["nmcli", "--wait", "30", "device", on ? "connect" : "disconnect", iface];
+        usbAction.running = true;
+    }
+    Process {
+        id: usbAction
+        stderr: StdioCollector { id: usbErr }
+        onExited: code => {
+            root.usbPending = "";
+            if (code !== 0) root.usbError = usbErr.text.trim().split("\n")[0] || "Connexion par USB impossible.";
+        }
+    }
+
     // Débit réseau : lecture directe de /proc/net/route (interface de la
     // route par défaut, métrique la plus basse) puis de /proc/net/dev
     // (compteurs d'octets) via FileView. Zéro fork : avant, un `sh` +
