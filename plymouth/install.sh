@@ -78,4 +78,10 @@ if ! rebuild; then
 fi
 
 grep -qw splash /proc/cmdline || echo "Note : ajoute « splash » à la ligne du noyau pour voir l'écran de démarrage."
-echo "Écran de démarrage installé : visible au prochain démarrage."
+# Arch : le mkinitcpio.conf d'origine n'a pas ce hook, et sans lui rien ne s'affiche
+if command -v mkinitcpio >/dev/null && ! command -v dracut >/dev/null \
+   && ! grep -qsE '^[[:space:]]*HOOKS(\+)?=.*[( ]plymouth[) ]' /etc/mkinitcpio.conf /etc/mkinitcpio.conf.d/*.conf; then
+    echo "Écran de démarrage installé, mais PAS encore actif : ajoute « plymouth » après « systemd » (ou « udev ») dans la ligne HOOKS de /etc/mkinitcpio.conf, puis lance « sudo mkinitcpio -P »."
+else
+    echo "Écran de démarrage installé : visible au prochain démarrage."
+fi

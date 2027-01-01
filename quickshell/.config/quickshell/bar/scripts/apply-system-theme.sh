@@ -97,6 +97,7 @@ done
 sum=$(printf '%s ' "$bg" "$bgAlt" "$surface" "$surfaceHi" "$accent" "$accent2" "$accent3" "$text" "$textDim" \
       "$danger" "$success" "$warning" "v12" \
       "$(ls /usr/share/themes/adw-gtk3-dark/gtk-3.0/gtk.css 2>/dev/null || true)" \
+      "$(ls "$CONFIG/btop/btop.conf" 2>/dev/null || true)" \
       "$(ls -d "$CONFIG/Code - OSS/User" "$CONFIG/Code/User" "$CONFIG/VSCodium/User" 2>/dev/null | tr '\n' ' ' || true)" \
       "$(command -v qt5ct qt6ct gsettings kitty btop cava yapfast aurora flatpak spicetify obsidian 2>/dev/null | tr '\n' ' ' || true)" | cksum | cut -d' ' -f1)
 if [ "$FORCE" -eq 0 ] && [ -f "$CACHE/system-theme.sum" ] \
@@ -1006,7 +1007,8 @@ fi
 # choix est respecté. Couleurs recompilées sans relancer Spotify (-n) :
 # visibles au prochain lancement de Spotify.
 if command -v spicetify >/dev/null 2>&1; then
-    SPICE="$(timeout 10 spicetify path userdata 2>/dev/null || echo "$CONFIG/spicetify")"
+    # Spotify jamais lancé : spicetify échoue en écrivant ses erreurs sur stdout
+    SPICE="$(timeout 10 spicetify path userdata 2>/dev/null)" && [ -d "$SPICE" ] || SPICE="$CONFIG/spicetify"
     h6() { printf '%s' "${1#\#}"; }
     write_file "$SPICE/Themes/LumiShell/color.ini" <<EOF
 ; Généré par LumiShell (apply-system-theme.sh) : réécrit à chaque fond d'écran.

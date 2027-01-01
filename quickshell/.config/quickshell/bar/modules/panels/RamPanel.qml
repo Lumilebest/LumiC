@@ -276,15 +276,16 @@ Item {
         Components.HintBanner {
             visible: Services.SystemStats.lacks("btop")
             title: "btop n'est pas installé"
-            text: "Le bouton ci-dessous ouvre le moniteur GNOME à la place. Pour avoir btop :"
+            text: "Le moniteur système en a besoin :"
             command: "sudo pacman -S btop"
         }
 
         Components.ActionTile {
+            visible: !Services.SystemStats.lacks("btop")
             width: parent.width
             icon: "󰄪"
             label: "Moniteur système"
-            command: ["sh","-c","for t in kitty foot alacritty wezterm; do command -v $t >/dev/null 2>&1 || continue; case $t in foot) exec foot btop;; wezterm) exec wezterm start btop;; *) exec $t -e btop;; esac; done; exec gnome-system-monitor"]
+            command: ["sh","-c","for t in kitty foot alacritty wezterm; do command -v $t >/dev/null 2>&1 || continue; case $t in foot) exec foot btop;; wezterm) exec wezterm start btop;; *) exec $t -e btop;; esac; done"]
         }
     }
 }

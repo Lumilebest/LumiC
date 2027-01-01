@@ -130,6 +130,8 @@ hl.monitor({
 
 -- Écran interne d'un portable. Dalle 1920x1080 : bridée à 40fps (demandé).
 -- Toute autre dalle garde sa définition, avec une échelle automatique.
+-- "auto" : en 0x0 s'il est seul, sinon à droite des écrans ci-dessus, sans
+-- les recouvrir (Hyprland replace tout à chaque branchement).
 if IS_LAPTOP then
     eachPort(function(port, dir)
         if not port:find("^eDP") then return end
@@ -137,7 +139,7 @@ if IS_LAPTOP then
         hl.monitor({
             output   = port,
             mode     = fullHd and "1920x1080@40" or "preferred",
-            position = "0x0",
+            position = "auto",
             scale    = fullHd and "1" or "auto",
         })
     end)

@@ -14,7 +14,7 @@ except (OSError, ValueError):
     d = {}
 if not isinstance(d, dict):
     d = {}
-print(int(bool(d.get("dynamicThemeEnabled"))), "bottom" if d.get("barBottom") else "top")
+print(int(bool(d.get("dynamicThemeEnabled", True))), "bottom" if d.get("barBottom") else "top")
 PY
 )
 palette="$bar/config/theme.json"

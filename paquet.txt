@@ -37,6 +37,8 @@ slurp
 cava
 playerctl
 pacman-contrib
+vim
+btop
 expac
 pciutils
 
@@ -72,5 +74,6 @@ dolphin
 # Installation de LumiC
 base-devel
 git
+less
 stow
 sudo

@@ -44,8 +44,8 @@ cd ~/LumiC
 ./download.sh
 ```
 
-Le dépôt est privé : il faut une clé SSH ajoutée au compte GitHub (ou
-`gh auth login`, puis `gh repo clone Lumilebest/LumiC ~/LumiC`).
+Le dépôt est public. Sans clé SSH ajoutée au compte GitHub, le cloner en https :
+`git clone https://github.com/Lumilebest/LumiC.git ~/LumiC` (lecture seule).
 
 À lancer en utilisateur normal (pas en root) : le mot de passe sudo est
 demandé une seule fois, sauf s'il y a des paquets AUR à installer. Dans ce cas

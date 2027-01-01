@@ -363,6 +363,9 @@ Singleton {
                     .replace(/^core\s*/i, "Cœur ")
                     .replace(/^tccd\s*/i, "CCD ")
                     .replace(/^(tctl|tdie|package.*)$/i, "Package");
+                // même source que le panneau : les Ryzen n'ont souvent pas de zone
+                // thermique, cpuTempProc y lisait un autre capteur
+                root.cpuTemp = root.cpuTempMax;
                 root._hasCoreTemps = true;
             }
         }
@@ -384,9 +387,9 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const v = parseInt(this.text);
-                if (!isNaN(v) && v > 0) root.cpuTemp = v / 1000;
                 // pas de capteurs par cœur : moyenne = max = température unique
                 if (!root._hasCoreTemps) {
+                    if (!isNaN(v) && v > 0) root.cpuTemp = v / 1000;
                     root.cpuTempAvg = root.cpuTemp;
                     root.cpuTempMax = root.cpuTemp;
                     root.cpuTempMaxLabel = "";
@@ -401,11 +404,11 @@ Singleton {
     // hybride, la puce intégrée d'abord (cf applyGpu). Utilise les vendor
     // ID PCI ([10de]=Nvidia, [1002]=AMD/ATI, [8086]=Intel) plutôt que
     // du matching de texte, qui peut se tromper sur des noms de
-    // chipset ambigus. On vérifie aussi la présence réelle des outils
+    // chipset ambigus ; cartes graphiques = classe PCI 03xx. On vérifie aussi la présence réelle des outils
     // nécessaires (nvidia-smi, intel_gpu_top) avant de les utiliser.
     Process {
         id: detectGpu
-        command: ["sh", "-c", "lspci -nn 2>/dev/null | grep -Ei 'vga|3d|display'; grep -qsx Battery /sys/class/power_supply/BAT*/type /sys/class/power_supply/CMB*/type && echo PORTABLE"]
+        command: ["sh", "-c", "lspci -nn 2>/dev/null | grep -E '\\[03[0-9a-f]{2}\\]:'; grep -qsx Battery /sys/class/power_supply/BAT*/type /sys/class/power_supply/CMB*/type && echo PORTABLE"]
         running: true
         stdout: StdioCollector {
             onStreamFinished: {
@@ -418,7 +421,7 @@ Singleton {
                     else if (/\[8086:/i.test(line)) vendor = "intel";
                     if (!vendor) continue;
                     // nom lisible : "TU104 [GeForce RTX 2070 SUPER]" -> "GeForce RTX 2070 SUPER"
-                    let n = line.replace(/^[^:]*:[^:]*:\s*/, "").replace(/\s*\[[0-9a-f]{4}:[0-9a-f]{4}\].*$/i, "");
+                    let n = line.replace(/^\S+\s+[^:]*:\s*/, "").replace(/\s*\[[0-9a-f]{4}:[0-9a-f]{4}\].*$/i, "");
                     const br = n.match(/\[([^\]]+)\]\s*$/);
                     n = br ? br[1] : n.replace(/^(NVIDIA Corporation|Intel Corporation|Advanced Micro Devices, Inc\. \[AMD\/ATI\])\s*/, "");
                     if (!cards.some(c => c.vendor === vendor)) cards.push({ vendor, name: n });
@@ -631,14 +634,14 @@ Singleton {
 
     // nvidia-smi en flux continu (--loop-ms) : une seule initialisation
     // NVML au lieu d'une toutes les 3 s (~50 ms de CPU à chaque fois, et
-    // un réveil du GPU). Une ligne CSV par échantillon. Si le processus
+    // un réveil du GPU). Une ligne CSV par échantillon, et --id=0 : sans lui, une par carte. Si le processus
     // meurt (rechargement du pilote...), nouvelle tentative après 10 s.
     property bool _nvHold: false
     Timer { id: nvRetry; interval: 10000; onTriggered: root._nvHold = false }
     Process {
         id: nvidiaProc
         running: root.gpuVendor === "nvidia" && !root._nvHold
-        command: ["nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,clocks.gr,power.draw", "--format=csv,noheader,nounits", "--loop-ms=3000"]
+        command: ["nvidia-smi", "--id=0", "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,clocks.gr,power.draw", "--format=csv,noheader,nounits", "--loop-ms=3000"]
         stdout: SplitParser {
             splitMarker: "\n"
             onRead: (line) => {
@@ -844,7 +847,9 @@ Singleton {
                     if (p.length < 6) continue;
                     const n = p.length;
                     const src = p[0];
-                    if (!src.startsWith("/dev/") || src.startsWith("/dev/loop") || src.startsWith("/dev/zram")) continue;
+                    const zfs = p[n - 1] === "zfs";   // source = « pool/jeu/de/données », pas /dev/…
+                    if (!zfs && (!src.startsWith("/dev/") || src.startsWith("/dev/loop") || src.startsWith("/dev/zram"))) continue;
+                    const key = zfs ? "zfs:" + src.split("/")[0] : src;
                     const mount = p.slice(1, n - 4).join(" ");
                     const used = parseInt(p[n - 4]) / (1024 ** 3);
                     const avail = parseInt(p[n - 3]) / (1024 ** 3);
@@ -856,11 +861,11 @@ Singleton {
                         fsType: p[n - 1]
                     };
                     // dédoublonne (sous-volumes btrfs, bind mounts) : garde le montage le plus court
-                    if (seen[src] !== undefined) {
-                        if (mount.length < out[seen[src]].mount.length) out[seen[src]] = d;
+                    if (seen[key] !== undefined) {
+                        if (mount.length < out[seen[key]].mount.length) out[seen[key]] = d;
                         continue;
                     }
-                    seen[src] = out.length;
+                    seen[key] = out.length;
                     out.push(d);
                 }
                 out.sort((a, b) => a.mount === "/" ? -1 : b.mount === "/" ? 1 : a.mount.localeCompare(b.mount));

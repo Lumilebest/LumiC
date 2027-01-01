@@ -30,6 +30,8 @@ CAUSES = [
     (r"(?:error making|erreur lors de la compilation de) ?: (\S+)", "{} : compilation échouée"),
     (r"(\S+?) ?: (?:signature from|la signature de) .*(?:invalid|expired|trust|valide|périmée|confiance)", "{} : signature refusée"),
     (r"(?:unable to satisfy dependency|impossible de satisfaire la dépendance) .* (?:required by|requise par) (\S+)", "{} : dépendance introuvable"),
+    (r"(?:target not found|impossible de trouver la cible) ?: (\S+)", "{} : paquet introuvable"),
+    (r"(\S+?) ?: (?:missing required signature|signature requise manquante)", "{} : signature manquante"),
     (r"conflicting dependencies|conflit de dépendances", "Des paquets sont en conflit"),
     (r"not enough free disk space|pas assez d'espace libre|espace disque insuffisant", "Espace disque insuffisant"),
     (r"unable to lock database|verrouillage de la base de données impossible", "pacman est déjà utilisé ailleurs"),

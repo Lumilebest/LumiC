@@ -79,18 +79,15 @@ cups-filters
 cups-pdf
 foomatic-db-engine
 
-[terminal] Outils du terminal : yay, paru, bat, btop, vim, zsh…
+[terminal] Outils du terminal : yay, paru, bat, zsh…
 aur:yay
 aur:paru
 bat
-btop
 duf
 ripgrep
 micro
-vim
 nano-syntax-highlighting
 bash-completion
-less
 man-db
 man-pages
 pv

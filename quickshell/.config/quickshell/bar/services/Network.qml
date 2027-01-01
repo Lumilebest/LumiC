@@ -18,8 +18,10 @@ Singleton {
     id: root
 
     // --- WiFi ---
-    // Première carte Wi-Fi vue par NetworkManager (null sur un PC sans Wi-Fi)
-    readonly property var wifiDevice: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
+    // Carte Wi-Fi connectée, sinon la première (null sur un PC sans Wi-Fi) :
+    // avec une clé USB en plus de la carte interne, l'une des deux est inutilisée
+    readonly property var _wifiDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wifi)
+    readonly property var wifiDevice: _wifiDevices.find(d => d.connected) ?? _wifiDevices[0] ?? null
     readonly property var activeNetwork: wifiDevice?.networks.values.find(n => n.connected) ?? null
 
     readonly property bool wifiEnabled: Networking.wifiEnabled
@@ -246,7 +248,10 @@ Singleton {
         root._applyScan();
     }
     function _applyScan() {
-        if (root.wifiDevice) root.wifiDevice.scannerEnabled = root._wantScan;
+        for (const d of root._wifiDevices) {
+            const on = root._wantScan && d === root.wifiDevice;
+            if (d.scannerEnabled !== on) d.scannerEnabled = on;
+        }
     }
     onWifiDeviceChanged: _applyScan()
     Timer { id: scanSpin; interval: 2500 }
